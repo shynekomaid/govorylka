@@ -150,8 +150,10 @@ input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
 
   <div class="tab" data-name="Концерт">
     <div class="row" id="tunes"></div>
+    <h2>Свої пісні</h2>
+    <div class="row" id="mine"><label class="button">+ Додати MIDI<input id="midi" type="file" accept=".mid,.midi,audio/midi"></label></div>
     <div class="knobs"><label>Барабани<select id="drums"><option value="intro">на вступі</option><option value="all">весь час</option><option value="none">без них</option></select></label></div>
-    <p class="note">Свої пісні: поклади .mid у папку midi і онови сторінку.</p>
+    <p class="note">Підійде будь-який .mid до 250 КБ. Лишається тільки на цьому компі, і співати на нього теж можна.</p>
   </div>
 
   <div class="tab" data-name="Піаніно">
@@ -263,9 +265,17 @@ setInterval(async()=>{try{const s=await(await fetch("/state")).json();
 $("say").onclick=()=>say();$("sing").onclick=()=>say($("tune").value);$("stop").onclick=stop;$("live").onclick=live;
 $("random").onclick=()=>{$("text").value=`${pick(WHO)} ${pick(DID)} ${pick(WHAT)}. ${pick(END)}`;say()};
 for(const[k,v]of Object.entries(PHRASES)){const b=document.createElement("button");b.textContent=k;b.title=v;b.onclick=()=>{$("text").value=v;say()};$("phrases").append(b)}
-for(const[k,name]of Object.entries(TUNES)){
+function addTune(k,name){
  $("tune").append(new Option(name,k));$("wake").append(new Option(name+", з барабанами",k));
- const b=document.createElement("button");b.textContent="♫ "+name;b.onclick=()=>play(k);$("tunes").append(b)}
+ const b=document.createElement("button");b.textContent="♫ "+name;b.onclick=()=>play(k);$(k.startsWith("midi:")?"mine":"tunes").append(b)}
+for(const[k,name]of Object.entries(TUNES))addTune(k,name);
+$("midi").onchange=async e=>{const f=e.target.files[0];if(!f)return;
+ try{if(f.size>250000)throw new Error("Завеликий, треба до 250 КБ");
+  let s="";for(const c of new Uint8Array(await f.arrayBuffer()))s+=String.fromCharCode(c);
+  const r=await call("/midi",{name:f.name,data:btoa(s)});
+  for(const[k,name]of Object.entries(r.tunes))if(!(k in TUNES)){TUNES[k]=name;addTune(k,name)}
+  $("bubble").textContent="Вивчив: "+Object.values(r.tunes)[0]}catch(x){fail(x)}
+ e.target.value=""};
 $("wake").append(new Option("Словами з вкладки «Говорити»","text"));
 // tabs
 const tabs=[...document.querySelectorAll(".tab")],bar=document.querySelector(".tabs");

@@ -444,6 +444,10 @@ class Handler(BaseHTTPRequestHandler):
                                                   bool(q.get("band"))))
             if self.path == "/picture":
                 return self.reply(200, talker.picture(base64.b64decode(str(q.get("rgb", ""))), gain, out))
+            if self.path == "/midi":
+                if not music:
+                    raise RuntimeError("Для MIDI потрібен повний ./setup.sh")
+                return self.reply(200, {"tunes": music.add_midi(str(q.get("name")), base64.b64decode(str(q.get("data", ""))))})
             if self.path == "/sweep":
                 return self.reply(200, talker.sweep(gain, out))
             if self.path == "/keys":

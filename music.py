@@ -69,18 +69,75 @@ TUNES = {   # name: (quarter notes per minute, description, notes)
     "joy": (140, "Beethoven, Ode to Joy, for when he finally dies", """
         E5:4 E5:4 F5:4 G5:4 G5:4 F5:4 E5:4 D5:4 C5:4 C5:4 D5:4 E5:4 E5:6 D5:2 D5:8
         E5:4 E5:4 F5:4 G5:4 G5:4 F5:4 E5:4 D5:4 C5:4 C5:4 D5:4 E5:4 D5:6 C5:2 C5+E5+G5:8"""),
+    "nokia": (190, "Tarrega, Gran Vals (1902), better known from phones", """
+        E6:2 D6:2 F#5:4 G#5:4  C#6:2 B5:2 D5:4 E5:4  B5:2 A5:2 C#5:4 E5:4  A5:12
+        E6:2 D6:2 F#5:4 G#5:4  C#6:2 B5:2 D5:4 E5:4  B5:2 A5:2 C#5:4 E5:4  A5:12"""),
+    "mountain": (130, "Grieg, In the Hall of the Mountain King, faster and faster", """
+        B4:2 C#5:2 D5:2 E5:2 F#5:2 D5:2 F#5:4  F5:2 C#5:2 F5:4 E5:2 C5:2 E5:4
+        B4:2 C#5:2 D5:2 E5:2 F#5:2 D5:2 F#5:2 B5:2  A5:2 F#5:2 D5:2 F#5:2 A5:8
+        F#5:2 G#5:2 A#5:2 B5:2 C#6:2 A#5:2 C#6:4  D6:2 A#5:2 D6:4 C#6:2 A#5:2 C#6:4
+        F#5:2 G#5:2 A#5:2 B5:2 C#6:2 A#5:2 C#6:4  D6:2 A#5:2 D6:4 C#6:8"""),
+    "toccata": (90, "Bach, Toccata in D minor: the villain enters", """
+        A5:1 G5:1 A5:10 r:4  G5:1 F5:1 E5:1 D5:1 C#5:4 D5:6 r:2
+        A4:1 G4:1 A4:10 r:4  E4:2 F4:2 C#4:2 D4:8 r:2
+        C#4:2 E4:2 G4:2 Bb4:2 C#5:2 E5:2 G5:4  D4+F#4+A4+D5:16"""),
+    "elise": (140, "Beethoven, Fur Elise", "r:8 E5:2 D#5:2 " + """
+        E5:2 D#5:2 E5:2 B4:2 D5:2 C5:2  A4:4 r:2 C4:2 E4:2 A4:2  B4:4 r:2 E4:2 G#4:2 B4:2  C5:4 r:2 E4:2 E5:2 D#5:2
+        E5:2 D#5:2 E5:2 B4:2 D5:2 C5:2  A4:4 r:2 C4:2 E4:2 A4:2  B4:4 r:2 E4:2 C5:2 B4:2  A4:12"""),
+    "cancan": (160, "Offenbach, the can-can", """
+        C5:8 D5:2 F5:2 E5:2 D5:2  G5:4 G5:4 G5:2 A5:2 E5:2 F5:2  D5:4 D5:4 D5:2 F5:2 E5:2 D5:2  C5:2 C6:2 B5:2 A5:2 G5:2 F5:2 E5:2 D5:2
+        C5:8 D5:2 F5:2 E5:2 D5:2  G5:4 G5:4 G5:2 A5:2 E5:2 F5:2  D5:4 D5:4 D5:2 F5:2 E5:2 D5:2  C5:2 G5:2 D5:2 E5:2 C5:8"""),
+    "entertainer": (80, "Joplin, The Entertainer", """
+        r:6 D5:1 D#5:1  E5:1 C6:2 E5:1 C6:2 E5:1 C6:6 C6:1 D6:1 D#6:1  E6:1 C6:1 D6:1 E6:2 B5:1 D6:2  C6:6 D5:1 D#5:1
+        E5:1 C6:2 E5:1 C6:2 E5:1 C6:7 A5:1 G5:1  F#5:1 A5:1 C6:1 E6:2 D6:1 C6:1 A5:1  D6:6 D5:1 D#5:1
+        E5:1 C6:2 E5:1 C6:2 E5:1 C6:6 C6:1 D6:1 D#6:1  E6:1 C6:1 D6:1 E6:2 B5:1 D6:2  C6:6 C6:1 D6:1
+        E6:1 C6:1 D6:1 E6:2 C6:1 D6:1 C6:1  E6:1 C6:1 D6:1 E6:2 C6:1 D6:1 C6:1  E6:1 C6:1 D6:1 E6:2 B5:1 D6:2  C6:8"""),
+    "turkish": (125, "Mozart, Turkish March", "r:4 " + """
+        B4:1 A4:1 G#4:1 A4:1  C5:2 r:2 D5:1 C5:1 B4:1 C5:1  E5:2 r:2 F5:1 E5:1 D#5:1 E5:1
+        B5:1 A5:1 G#5:1 A5:1 B5:1 A5:1 G#5:1 A5:1  C6:4 A5:2 C6:2  B5:2 A5:2 G5:2 A5:2
+        B5:2 A5:2 G5:2 A5:2  B5:2 A5:2 G5:2 F#5:2  E5:4 """ * 2 + "r:4"),
+    "valkyries": (105, "Wagner, Ride of the Valkyries", """
+        B4:3 F#4:1 B4:2 D5:6 B4:6  D5:3 B4:1 D5:2 F#5:6 D5:6  F#5:3 D5:1 F#5:2 A5:6 A4:6  D5:3 A4:1 D5:2 F#5:12
+        B4:3 F#4:1 B4:2 D5:6 B4:6  D5:3 B4:1 D5:2 F#5:6 D5:6  F#5:3 D5:1 F#5:2 A5:6 A4:6  D5:3 A4:1 D5:2 F#5:12"""),
+    "bride": (76, "Wagner, Bridal Chorus", """
+        G4:4 C5:3 C5:1 C5:8  G4:4 D5:3 B4:1 C5:8  G4:4 C5:3 F5:1 F5:4 E5:3 D5:1  C5:4 B4:3 C5:1 D5:8
+        G4:4 C5:3 C5:1 C5:8  G4:4 D5:3 B4:1 C5:8  G4:4 C5:3 E5:1 G5:4 E5:3 C5:1  A4:4 D5:3 E5:1 C5:8"""),
+    "bella": (140, "Bella ciao, Italian folk song", """
+        r:10 E4:2 A4:2 B4:2  C5:2 A4:8 E4:2 A4:2 B4:2  C5:2 A4:8 E4:2 A4:2 B4:2
+        C5:4 B4:2 A4:2 C5:4 B4:2 A4:2  E5:4 E5:4 E5:2 D5:2 E5:2 F5:2  F5:10 F5:2 E5:2 D5:2
+        F5:2 E5:8 E5:2 D5:2 C5:2  B4:4 E5:4 B4:4 C5:4  A4:16"""),
+    "cucaracha": (170, "La Cucaracha, Mexican folk song", """
+        r:10 C5:2 C5:2 C5:2  F5:6 A5:4 C5:2 C5:2 C5:2  F5:6 A5:10  F5:6 F5:2 E5:2 E5:2 D5:2 D5:2
+        C5:10 C5:2 C5:2 C5:2  E5:6 G5:4 C5:2 C5:2 C5:2  E5:6 G5:10  C6:6 D6:2 C6:2 Bb5:2 A5:2 G5:2  F5:16"""),
+    "sailor": (190, "Drunken Sailor, a sea shanty", """
+        A5:4 A5:2 A5:2 A5:4 A5:2 A5:2  A5:4 D5:4 F5:4 A5:4  G5:4 G5:2 G5:2 G5:4 G5:2 G5:2  G5:4 C5:4 E5:4 G5:4
+        A5:4 A5:2 A5:2 A5:4 A5:2 A5:2  A5:4 B5:4 C6:4 D6:4  C6:4 A5:4 G5:4 E5:4  D5:8 D5:8 """ * 2),
+    "jingle": (190, "Pierpont, Jingle Bells", """
+        E5:4 E5:4 E5:8  E5:4 E5:4 E5:8  E5:4 G5:4 C5:6 D5:2  E5:16
+        F5:4 F5:4 F5:6 F5:2  F5:4 E5:4 E5:4 E5:2 E5:2  E5:4 D5:4 D5:4 E5:4  D5:8 G5:8
+        E5:4 E5:4 E5:8  E5:4 E5:4 E5:8  E5:4 G5:4 C5:6 D5:2  E5:16
+        F5:4 F5:4 F5:6 F5:2  F5:4 E5:4 E5:4 E5:2 E5:2  G5:4 G5:4 F5:4 D5:4  C5:16"""),
+    "birthday": (120, "Happy Birthday", """
+        r:8 G4:3 G4:1  A4:4 G4:4 C5:4  B4:8 G4:3 G4:1  A4:4 G4:4 D5:4  C5:8 G4:3 G4:1
+        G5:4 E5:4 C5:4  B4:4 A4:4 F5:3 F5:1  E5:4 C5:4 D5:4  C5:12"""),
+    "trombone": (100, "the sad trombone", "Bb4:4 A4:4 G#4:4 " + "G4:0.5 F#4:0.5 " * 14 + "F4:6"),
+    "shave": (200, "Shave and a Haircut", "C5:4 G4:2 G4:2 A4:4 G4:4 r:4 B4:4 C5:8"),
 }
+RUSH = {"mountain": (1, 1.3, 1.7, 2.3)}     # played several times, each time faster
+HIGH = {"shchedryk", "entertainer"}    # written an octave higher than it is sung
 
 
 INTRO = {"anthem": DRUMS}
 # one bar in sixteenths: K kick, S snare; the 4th bar of every phrase ends with a roll
 MARCH = ("K...S...K.K.S...", "K...S...K.K.SSSS")
-WALTZ = ("K...S...S...", "K...S...S.SS")          # shchedryk is in 3/4
+WALTZ = ("K...S...S...", "K...S...S.SS")
+NINE = ("K..S..K..S..K..S..", "K..S..K..S..KSSSSS")
+BARS = {"shchedryk": WALTZ, "nokia": WALTZ, "elise": WALTZ, "birthday": WALTZ, "valkyries": NINE}      # the rest is in 4/4
 
 
 def drum_hits(name, start, total):
     """[(position in sixteenths, 'K' or 'S')] from start to total."""
-    plain, fill = WALTZ if name == "shchedryk" else MARCH
+    plain, fill = BARS.get(name, MARCH)
     hits, bar = [], 0
     while start + bar * len(plain) < total:
         for i, c in enumerate(fill if bar % 4 == 3 else plain):
@@ -91,7 +148,12 @@ def drum_hits(name, start, total):
 
 
 NAMES = {"anthem": "Гімн України", "anthem-simple": "Гімн, лише мелодія", "funeral": "Похоронний марш",
-         "shchedryk": "Щедрик", "korobeiniki": "Та, що з тетріса", "joy": "Ода до радості"}
+         "shchedryk": "Щедрик", "korobeiniki": "Та, що з тетріса", "joy": "Ода до радості",
+         "nokia": "Нокія, візьми трубку", "mountain": "Печера гірського короля, все швидше", "toccata": "Вихід лиходія (Бах)",
+         "elise": "До Елізи", "cancan": "Канкан", "entertainer": "Регтайм із німого кіно",
+         "turkish": "Турецький марш", "valkyries": "Політ валькірій", "bride": "Наречена йде", "bella": "Белла чао",
+         "cucaracha": "Кукарача", "sailor": "П'яний матрос", "jingle": "Джингл белс", "birthday": "З днем народження",
+         "trombone": "Сумний тромбон", "shave": "Тук-тук-тук, тук-тук"}
 
 
 def midi_note(name):
@@ -127,6 +189,23 @@ def midi_files():
     return out
 
 
+def add_midi(title, data):
+    """Keep somebody's MIDI file in midi/. -> the tunes it gives"""
+    name = re.sub(r"[^\w-]+", "-", Path(title).stem).strip("-")[:60] or "tune"
+    MIDI_DIR.mkdir(exist_ok=True)
+    fresh = MIDI_DIR / f".{name}.new"
+    fresh.write_bytes(data)
+    try:
+        if not highest(read_midi(fresh))["notes"]:
+            raise RuntimeError("У цьому MIDI нема нот")
+        fresh.replace(MIDI_DIR / f"{name}.mid")
+    except (IndexError, struct.error, ValueError):
+        raise RuntimeError("Цей MIDI зламаний")
+    finally:
+        fresh.unlink(missing_ok=True)
+    return {k: v for k, v in midi_files().items() if k.split(":", 2)[2] == f"{name}.mid"}
+
+
 def midi_part(tune):
     _, which, name = tune.split(":", 2)
     return (lead if which == "lead" else highest)(read_midi(MIDI_DIR / name))["notes"]
@@ -140,10 +219,10 @@ def read_midi(path):
     """-> [{name, drums, notes: [(start, end, note)]}], times in seconds"""
     d = path.read_bytes()
     if d[:4] != b"MThd":
-        raise RuntimeError(f"{path.name}: це не MIDI")
+        raise RuntimeError(f"Це не MIDI")
     count, div = struct.unpack(">HH", d[10:14])
     if div & 0x8000:
-        raise RuntimeError(f"{path.name}: такий MIDI не вмію")
+        raise RuntimeError(f"Такий MIDI не вмію")
     pos, tempo, parts = 8 + struct.unpack(">I", d[4:8])[0], [(0, 500000)], {}
     for tr in range(count):
         size = struct.unpack(">I", d[pos + 4:pos + 8])[0]
@@ -218,7 +297,7 @@ def melody(tune, speed, octave):
     out, where = [], []
     if tune in TUNES:
         bpm, _, text = TUNES["anthem-simple" if tune == "anthem" else tune]
-        octave -= tune == "shchedryk"                                  # written an octave higher
+        octave -= tune in HIGH
         at = 0
         for n, length in parse(text):
             out.append((hertz(max(n) + 12 * octave) if n else 0, length * 15 / bpm / speed)); where.append(at)
@@ -245,8 +324,24 @@ BACKING = {
     "shchedryk": (12, "Gm F Eb D"),
     "korobeiniki": (16, "E Am E Am Dm C E Am"),
     "funeral": (16, "Bbm"),
+    "nokia": (12, "E E A A"),
+    "mountain": (16, "Bm Bm Bm D F# F# F# F#"),
+    "toccata": (16, "Dm"),
+    "elise": (12, "Am Am Am E Am Am Am E Am"),
+    "cancan": (16, "C C G C"),
+    "entertainer": (8, "C C C G C C C D G C C G C C C G C"),
+    "turkish": (8, "Am Am Am Am Am Em Em B"),
+    "valkyries": (18, "Bm Bm D D"),
+    "bride": (16, "C C F G C C C C"),
+    "bella": (16, "Am Am Am Am Am Dm Am E Am"),
+    "cucaracha": (16, "F F F F C C C C F"),
+    "sailor": (16, "Dm Dm C C Dm Dm C Dm"),
+    "jingle": (16, "C C C C F C D G C C C C F C G C"),
+    "birthday": (12, "C C G G C C F C C"),
+    "trombone": (16, "Gm"),
+    "shave": (16, "C G"),
 }
-ROOTS = {"C": 0, "D": 2, "Eb": 3, "E": 4, "F": 5, "G": 7, "A": 9, "Bb": 10}
+ROOTS = {"C": 0, "D": 2, "Eb": 3, "E": 4, "F": 5, "F#": 6, "G": 7, "A": 9, "Bb": 10, "B": 11}
 
 
 def backing(tune):
@@ -350,7 +445,7 @@ def arrange_tones(tune, speed=1, drums="intro"):
         intro = parse(INTRO.get(tune, "")) if drums != "none" else []
         notes = intro + parse(text)
         hits = drum_hits(tune, sum(n for _, n in intro), sum(n for _, n in notes)) if drums == "all" else []
-        return tones(notes, 15 / bpm / speed, hits)
+        return [t for s in RUSH.get(tune, (1,)) for t in tones(notes, 15 / bpm / speed / s, hits)]
     part, notes, t = midi_part(tune), [], None
     for i, (a, b, n) in enumerate(part):
         after = part[i + 1][0] if i + 1 < len(part) else b
