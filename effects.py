@@ -245,6 +245,43 @@ def cat_alert(rng):
     return [wail(500, 1100, .6, .9, 2), "Увага! Кіт на клавіатурі! Збережіть роботу й сховайте каву!"]
 
 
+def radio(rng, seconds):
+    n = int(seconds * RATE)
+    return fade(rng.normal(size=n) * (rng.random(n // 400 + 1) > .45).repeat(400)[:n], .01, .05) * .35
+
+
+def emission(rng):
+    """The sky goes red over the Zone. Our own sounds, only in the spirit of the game."""
+    n = 20 * RATE
+    t = np.arange(n) / RATE
+    grow = (t / 20) ** 1.6
+    white = np.fft.rfft(rng.normal(size=n))
+    q = np.fft.rfftfreq(n, 1 / RATE)
+    band = lambda lo, hi: (lambda y: y / y.std())(np.fft.irfft(white * ((q > lo) & (q < hi)), n))
+    storm = band(200, 700) * (.3 + .7 * np.sin(2 * np.pi * .23 * t) ** 2) * .3 + band(700, 2600) * grow * .22
+    howl = sum(np.sin(np.cumsum(f * (1 + .05 * np.sin(2 * np.pi * w * t) + .5 * grow)) / RATE * 2 * np.pi) for f, w in ((311, .31), (330, .47), (466, .19)))
+    y = (storm + .16 * howl) * (.15 + .85 * grow)
+    at = 0.
+    while at < 19:                                                  # a heart, faster and faster
+        for late, loud in ((0, 1), (.17, .7)):
+            i = int((at + late) * RATE)
+            hit = np.exp(-np.arange(2400) / 500) * np.sin(np.cumsum(np.linspace(420, 160, 2400)) / RATE * 2 * np.pi)
+            y[i:i + 2400] += (loud * (.2 + .7 * at / 19) * hit)[:max(0, n - i)]
+        at += 1.3 - .85 * at / 19
+    for at in (6.5, 10.2, 13, 15.1, 16.6, 17.8, 18.6):              # thunder: a crack, then it rolls away
+        i, m = int(at * RATE), min(int(1.3 * RATE), n - int(at * RATE))
+        x = np.arange(m) / RATE
+        roll = rng.normal(size=m)
+        roll = np.convolve(roll, np.ones(7) / 3, "same")
+        y[i:i + m] += (.9 * rng.normal(size=m) * np.exp(-x * 30) + .6 * roll * np.exp(-x * 3.2)) * (.4 + .6 * at / 19)
+    wave_ = fade(wave(line((0, 300), (.7, 4200), (3, 140)), .5) + .8 * rng.normal(size=3 * RATE), .01, .6, 1.1)
+    ring = fade(np.sin(2 * np.pi * 3100 * np.arange(4 * RATE) / RATE), .3, 2.5) * .12
+    after = np.concatenate([wave_ / abs(wave_).max(), ring])
+    alarm = street(siren_pitch(2)[:16 * RATE])
+    return [alarm, radio(rng, .5), "Увага, сталкери! Наближається викид! Негайно шукайте укриття!", radio(rng, .4),
+            np.concatenate([np.tanh(1.3 * y), after]), radio(rng, .5), "Викид закінчився. Хто живий, відгукніться.", radio(rng, .3)]
+
+
 def cat_clear(rng):
     return [fade(wave(np.full(2 * RATE, 660.), .5), .2, .5), "Відбій. Кіт пішов їсти"]
 
@@ -255,7 +292,7 @@ ALERTS = {"alert-yellow": ("Жовтий рівень, повна", yellow), "al
           "alert-motor": ("Увага всім: сирена", signal("alert-motor")), "alert-warn": ("Попереджувальна: рівна", signal("alert-warn")),
           "alert-electronic": ("Електронна сирена", signal("alert-electronic")), "alert-phone": ("Тривога в телефоні", phone),
           "alert-car": ("Машина з гучномовцем", car), "alert-rail": ("Рейка й молоток", rail), "alert-bell": ("Дзвін на сполох", bell),
-          "alert-drive": ("Тривога: Крушиал пише", drive_alert), "alert-cat": ("Тривога: кіт на клаві", cat_alert),
+          "alert-stalker": ("Викид у Зоні", emission), "alert-drive": ("Тривога: Крушиал пише", drive_alert), "alert-cat": ("Тривога: кіт на клаві", cat_alert),
           "alert-cat-clear": ("Відбій: кіт пішов", cat_clear)}
 EFFECTS = ALERTS | {"siren": ("Сирена", siren), "laser": ("Лазер", laser), "droid": ("Балакучий дроїд", droid), "ufo": ("НЛО", ufo),
            "boom": ("Вибух", boom), "modem": ("Модем 1998", modem), "disk": ("Крушиал помирає", disk), "coin": ("Монетка", coin),

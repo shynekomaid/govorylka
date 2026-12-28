@@ -88,6 +88,7 @@ input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
 #cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(228px,1fr));gap:8px}
 .how{display:grid;grid-template-columns:1fr 1fr auto;gap:12px;align-items:end;margin-bottom:14px;font-size:14px}
 .how .button{padding:8px 14px;font-size:16px}
+.add{background:var(--gold);border-color:var(--gold);color:var(--ink);font-weight:700}
 .card{display:flex;background:var(--pcb2);border:2px solid var(--trace);border-radius:6px;overflow:hidden}
 .card:hover{border-color:var(--gold)}
 .card button{border:0;border-radius:0;background:none;padding:11px 10px}
@@ -168,12 +169,12 @@ input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
     <div class="how">
       <label>Версія<select id="minus"><option value="">плюс, з мелодією</option><option value="1">мінус, співаєш ти</option></select></label>
       <label>Барабани<select id="drums"><option value="intro">на вступі</option><option value="all">весь час</option><option value="none">без них</option></select></label>
-      <label class="button">+ Своя пісня<input id="midi" type="file" accept=".mid,.midi,.mod,.xm,.s3m,.it,audio/*,video/mp4,video/webm"></label>
+      <label class="button add">+ Додати MP3<input id="midi" type="file" multiple accept=".mid,.midi,.mod,.xm,.s3m,.it,audio/*,video/mp4,video/webm"></label>
     </div>
     <p id="fake" class="note" hidden>Тривоги несправжні: сирена знята з реального запису (Lystopad, Вікісховище, CC BY-SA 4.0), голос і слова мої. Не вмикай біля відчиненого вікна й під час справжньої, гучність тут обмежена.</p>
     <div id="cards"></div>
     <p id="none" class="note" hidden></p>
-    <p class="note">Свою пісню можна просто кинути на сторінку. MP3, FLAC, M4A, MOD, XM, S3M, IT до 40 МБ, .mid до 250 КБ. Лишається тільки на цьому компі.</p>
+    <p class="note">MP3 можна просто кинути на сторінку, хоч кілька одразу. Так само FLAC, M4A, WAV, OGG, MOD, XM, S3M, IT до 40 МБ, .mid до 250 КБ. Лишається тільки на цьому компі.</p>
   </div>
 
   <div class="tab" data-name="Повтор" id="echo">
@@ -330,7 +331,7 @@ const CATS={"Наше":["anthem","anthem-simple","shchedryk"],
  "Класика":["joy","elise","turkish","cancan","entertainer","bride"],
  "Застілля":["birthday","bella","cucaracha","sailor","jingle"],
  "На кожен день":["yellow","red","clear","motor","warn","nuclear","chemical","real"].map(k=>"fx:alert-"+k),
- "Тривоги":k=>k.startsWith("fx:alert")&&!CATS["На кожен день"].includes(k),"Ефекти":k=>/^fx:(?!alert)/.test(k),"Свої":k=>/^(midi|song):/.test(k)};
+ "Тривоги":k=>k.startsWith("fx:alert")&&!CATS["На кожен день"].includes(k),"Ефекти":k=>/^fx:(?!alert)/.test(k),"Мої MP3":k=>/^(midi|song):/.test(k)};
 const inCat=(k,c)=>c==="Усе"||(c==="Улюблене"?stars.has(k):Array.isArray(CATS[c])?CATS[c].includes(k):CATS[c](k));
 let stars=new Set,cat="Усе";try{stars=new Set(JSON.parse(localStorage.stars))}catch{}
 function cards(){
@@ -342,27 +343,29 @@ function cards(){
   c.className="card";c.dataset.k=k;c.classList.toggle("on",k===playing);
   add("go",TUNES[k],"",()=>playing===k?stop():play(k)).disabled=bare&&/^(fx|song):/.test(k);
   if(SIGNALS.includes(k.slice(3))){const a=document.createElement("a");a.className="mid";a.textContent="MIDI";a.href="/midi/"+k.slice(3)+".mid";a.download=TUNES[k].replace(/:/g,"")+".mid";a.setAttribute("aria-label","Завантажити MIDI: "+TUNES[k]);c.append(a)}
-  if(inCat(k,"Свої"))add("del","✕","Видалити "+TUNES[k],b=>{if(b.textContent==="✕"){b.textContent="Видалити?";setTimeout(()=>b.textContent="✕",3000)}else forget(k)});
+  if(inCat(k,"Мої MP3"))add("del","✕","Видалити "+TUNES[k],b=>{if(b.textContent==="✕"){b.textContent="Видалити?";setTimeout(()=>b.textContent="✕",3000)}else forget(k)});
   add("star",stars.has(k)?"★":"☆","Улюблене: "+TUNES[k],()=>{stars.has(k)?stars.delete(k):stars.add(k);localStorage.stars=JSON.stringify([...stars]);cards()}).setAttribute("aria-pressed",stars.has(k));
   return c}));
  $("fake").hidden=!keys.some(k=>k.startsWith("fx:alert"))||(cat==="Усе"&&!want);
- $("none").hidden=keys.length>0;$("none").textContent=want?"Такої не знаю. Додай кнопкою «Своя пісня».":cat==="Улюблене"?"Тисни ☆ біля пісні, і вона з'явиться тут.":"Тут порожньо. Додай першу кнопкою «Своя пісня»."}
+ $("none").hidden=keys.length>0;$("none").textContent=want?"Такої не знаю. Додай кнопкою «Додати MP3».":cat==="Улюблене"?"Тисни ☆ біля пісні, і вона з'явиться тут.":"Тут порожньо. Додай першу кнопкою «Додати MP3»."}
 async function forget(k){try{if(playing===k)await stop();const left=(await call("/forget",{tune:k})).tunes;for(const t of Object.keys(TUNES))if(!left.includes(t)){delete TUNES[t];stars.delete(t)}lists();cards()}catch(e){fail(e)}}
 function lists(){for(const id of["tune","wake"]){const was=$(id).value;$(id).replaceChildren(...Object.entries(TUNES).filter(([k])=>!/^(song|fx):/.test(k)).map(([k,name])=>new Option(name+(id==="wake"?", з барабанами":""),k)));
   if(id==="wake")$(id).append(new Option("Словами з вкладки «Говорити»","text"));if([...$(id).options].some(o=>o.value===was))$(id).value=was}}
 lists();$("find").oninput=cards;
 $("any").onclick=()=>{const all=[...$("cards").querySelectorAll(".go:not(:disabled)")];if(all.length)pick(all.filter(b=>b.parentNode.dataset.k!==playing)).click()};
 $("loop").onclick=()=>{looping=!looping;$("loop").setAttribute("aria-pressed",looping)};
-$("midi").onchange=e=>{const f=e.target.files[0];e.target.value="";return learn(f)};
+$("midi").onchange=e=>{const f=[...e.target.files];e.target.value="";return learnAll(f)};
+async function learnAll(files){let first;for(const f of files){const k=await learn(f);if(!k)return;first??=k}   // one bad file: its error stays on the screen
+ if(first&&!(first.startsWith("song:")&&$("out").value==="driver"))play(first)}
 async function learn(f){if(!f)return;
  try{const midi=/\.midi?$/i.test(f.name);if(f.size>(midi?250000:4e7))throw new Error(midi?"Завеликий, треба до 250 КБ":"Завелика, треба до 40 МБ");
-  if(!midi){show("think","Вчить пісню");const a=await fetch("/song?"+encodeURIComponent(f.name),{method:"POST",headers:{"X-Token":TOKEN},body:f}),j=await a.json();
-   if(!a.ok)throw new Error(j.error);show("");return learned(j.tunes)}
+  if(!midi){show("think","Вчить: "+f.name);const a=await fetch("/song?"+encodeURIComponent(f.name),{method:"POST",headers:{"X-Token":TOKEN},body:f}),j=await a.json();
+   if(!a.ok)throw new Error(j.error);return learned(j.tunes)}
   let s="";for(const c of new Uint8Array(await f.arrayBuffer()))s+=String.fromCharCode(c);
   const r=await call("/midi",{name:f.name,data:btoa(s)});
-  learned(r.tunes)}catch(x){fail(x)}}
-function learned(tunes){for(const[k,name]of Object.entries(tunes))TUNES[k]=name;lists();cat="Свої";$("find").value="";cards();openTab(1);
- $("bubble").textContent="Вивчив: "+Object.values(tunes)[0]}
+  return learned(r.tunes)}catch(x){fail(x)}}
+function learned(tunes){for(const[k,name]of Object.entries(tunes))TUNES[k]=name;lists();cat="Мої MP3";$("find").value="";cards();openTab(1);
+ show("","Вивчив: "+Object.values(tunes)[0]);return Object.keys(tunes)[0]}
 // tabs
 const tabs=[...document.querySelectorAll(".tab")],bar=document.querySelector(".tabs");
 function openTab(n){tabs.forEach((t,i)=>{t.hidden=i!==n;bar.children[i].setAttribute("aria-selected",i===n)});localStorage.tab=n;scrollTo(0,0);release()}
@@ -415,7 +418,7 @@ $("file").onchange=e=>{const f=e.target.files[0];e.target.value="";return usePho
 // a file thrown at the page
 addEventListener("dragover",e=>{if([...e.dataTransfer.types].includes("Files")){e.preventDefault();document.body.classList.add("drop")}});
 addEventListener("dragleave",e=>{if(!e.relatedTarget)document.body.classList.remove("drop")});
-addEventListener("drop",e=>{document.body.classList.remove("drop");const f=e.dataTransfer.files[0];if(!f)return;e.preventDefault();if(f.type.startsWith("image/")){openTab(4);usePhoto(f)}else learn(f)});
+addEventListener("drop",e=>{document.body.classList.remove("drop");const all=[...e.dataTransfer.files],f=all[0];if(!f)return;e.preventDefault();if(f.type.startsWith("image/")){openTab(4);usePhoto(f)}else learnAll(all)});
 $("send").onclick=()=>{const d=pic.getImageData(0,0,320,240).data;let s="";for(let i=0;i<d.length;i+=4)s+=String.fromCharCode(d[i],d[i+1],d[i+2]);
  perform("/picture","Розводить фарби","",{rgb:btoa(s)},"Малює. Не дихай 37 секунд")};
 $("sweep").onclick=()=>perform("/sweep","Прокашлюється","",{},"Совай мене по корпусу і слухай, де гучніше");

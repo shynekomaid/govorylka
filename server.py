@@ -60,6 +60,10 @@ def load_eq():
         return {"on": True, "gains": [0] * 8}
 
 
+# for recordings: wide, with some life left in the loudness and a hint of bass
+SONG = {"low": 200, "high": 7400, "mid": 2, "bass": .25, "even": .45, "quiet": .008, "stock": 150}
+
+
 def clamp(value, low, high, default):
     try:
         return min(high, max(low, float(value)))
@@ -296,7 +300,7 @@ class Talker:
         if tune.startswith("song:"):
             if tune not in songs.names():
                 raise RuntimeError("Нема такої пісні")
-            return self.perform(lambda: songs.play(tune, speed, minus), songs.names()[tune], gain, out)
+            return self.perform(lambda: songs.play(tune, speed, minus), songs.names()[tune], gain, out, shape=SONG)
         if minus:
             music.check(tune)
             return self.perform(lambda: music.alone(tune, speed).tobytes(), music.names()[tune], gain, out)
