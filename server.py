@@ -16,15 +16,16 @@ PORT = int(os.environ.get("PORT", 7777))
 TOKEN = secrets.token_urlsafe(24)
 VOICES = {"lada": 0, "mykyta": 1, "tetiana": 2}
 MODEL = HERE / "piper/voice/uk.onnx"
-RATE, OUT_RATE = 16000, 33144
-OUTS = ("beeper", "driver", "headphones")
+RATE = 16000
+OUTS = ("beeper", "fast", "driver", "headphones")
+BANDS = (400, 600, 900, 1300, 1900, 2800, 4000, 5800)       # as in beeper.c; the 4th is what the others are compared with
 DEVICE = os.environ.get("BEEP_DEVICE", "/dev/input/by-path/platform-pcspkr-event-spkr")
 
 try:
     from piper_tts import PiperVoice, SynthesisConfig
-    import music, numpy as np, sing, songs, sstv
+    import effects, music, numpy as np, sing, songs, sstv
 except ImportError:
-    PiperVoice = music = sing = songs = sstv = None
+    PiperVoice = effects = music = sing = songs = sstv = None
 
 
 @functools.lru_cache(maxsize=4)
@@ -42,10 +43,28 @@ SHAPE = {"low": (60, 1500, 300), "high": (1500, 7800, 6000), "mid": (-12, 15, 5)
 
 
 @functools.lru_cache(maxsize=1)
-def adjustable(stamp):
-    """Can this build of the beeper program be adjusted while it plays?"""
-    out = subprocess.run([str(HERE / "beeper"), "--features"], capture_output=True, text=True).stdout
-    return "control" in out
+def features_of(stamp):
+    return subprocess.run([str(HERE / "beeper"), "--features"], capture_output=True, text=True).stdout.split()
+
+
+def features():
+    """What this build of the beeper program can do: control, eq, fast, rate=..."""
+    return features_of((HERE / "beeper").stat().st_mtime)
+
+
+def load_eq():
+    try:
+        q = json.loads((HERE / "eq.json").read_text())
+        return {"on": bool(q["on"]), "gains": [clamp(g, -15, 6, 0) for g in q["gains"]][:8] + [0] * (8 - len(q["gains"]))}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {"on": True, "gains": [0] * 8}
+
+
+def clamp(value, low, high, default):
+    try:
+        return min(high, max(low, float(value)))
+    except (TypeError, ValueError):
+        return default
 
 
 def check_driver():
@@ -136,6 +155,7 @@ class Talker:
         self.lock, self.voice_lock = threading.Lock(), threading.Lock()
         self.procs, self.what, self.job, self.voice = [], None, 0, None
         self.control, self.top, self.shape = None, 10, {}
+        self.eq = load_eq()
         self.keys, self.keys_out, self.seq, self.alarm, self.ringing = None, None, 0, None, False
 
     def wav16k(self, text, who, speed, tune=None, band=False):
@@ -181,30 +201,34 @@ class Talker:
         if self.control is None:
             return
         volume, crush = KNOB[min(self.top, round(gain)) - 1]
+        gains = (self.eq["gains"] if self.eq["on"] else [0] * 8) if "eq" in features() else ()
         try:
-            os.write(self.control, (" ".join(f"{x:.4f}" for x in (volume, crush, *self.shape.values())) + "\n").encode())
+            os.write(self.control, (" ".join(f"{x:.4f}" for x in (volume, crush, *self.shape.values(), *gains)) + "\n").encode())
         except OSError:                                             # full or already closed: the next one will do
             pass
 
     def play(self, what, source, gain, out, live=False, stock=150, shape=None):
         """source: bytes to say, a running process to repeat, or None to feed it by hand (live)."""
+        if out == "fast" and "fast" not in features():
+            raise RuntimeError("Для смарт 2 запусти ./setup.sh ще раз")
         cmd = [str(HERE / "beeper")] + (["--live"] if live else [])
         volume, crush = KNOB[round(gain) - 1]
         fds = ()
-        if adjustable((HERE / "beeper").stat().st_mtime):
+        if "control" in features():
             far, self.control = os.pipe()
             os.set_blocking(self.control, False)
             fds = (far,)
             self.adjust(gain, shape or {"stock": stock})
-        env = os.environ | {"BEEPER_CONTROL": str(fds[0] if fds else -1),"BEEPER_VOLUME": str(volume), "BEEPER_CRUSH": str(crush), "BEEPER_STOCK": str(stock)}
+        env = os.environ | {"BEEPER_CONTROL": str(fds[0] if fds else -1),
+                            "BEEPER_METHOD": "fast" if out == "fast" else "", "BEEPER_VOLUME": str(volume), "BEEPER_CRUSH": str(crush), "BEEPER_STOCK": str(stock)}
         piped = source.stdout if live and source else subprocess.PIPE
         procs = [source] if live and source else []
-        if out == "beeper":
+        if out in ("beeper", "fast"):
             p = subprocess.Popen(cmd, stdin=piped, stderr=subprocess.PIPE, env=env, pass_fds=fds)
         else:       # the same sound chain, but into headphones
             p = subprocess.Popen(cmd + ["--dry", "/dev/stdout"], stdin=piped, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env,
                                  pass_fds=fds)
-            procs.append(subprocess.Popen(["paplay", "--raw", "--volume=65536", f"--rate={OUT_RATE}", "--format=s16le", "--channels=1", f"--latency-msec={max(40, stock)}"],
+            procs.append(subprocess.Popen(["paplay", "--raw", "--volume=65536", "--rate=" + next((x[5:] for x in features() if x.startswith("rate=")), "33144"), "--format=s16le", "--channels=1", f"--latency-msec={max(40, stock)}"],
                                           stdin=p.stdout))
             p.stdout.close()
         procs.append(p)
@@ -219,6 +243,7 @@ class Talker:
         time.sleep(.15)
         if p.poll() not in (None, 0):
             err = p.stderr.read().decode(errors="replace").strip()
+            err = "Ця материнка заповільна для смарт 2" if "too slow" in err else err
             self.kill()
             raise RuntimeError("Пищик не пускає. Запусти ./setup.sh ще раз" if "ports" in err else err or "beeper впав")
 
@@ -262,8 +287,10 @@ class Talker:
     def concert(self, tune, speed, drums, gain, out, minus=False):
         if not music:
             raise RuntimeError("Для музики потрібен повний ./setup.sh")
-        if out == "driver" and (minus or tune.startswith("song:")):
+        if out == "driver" and (minus or tune.startswith(("song:", "fx:"))):
             raise RuntimeError("Звичайний біп такого не вміє, вибери смарт")
+        if tune in effects.names():
+            return self.perform(lambda: effects.play(tune), effects.names()[tune], gain, out)
         if tune.startswith("song:"):
             if tune not in songs.names():
                 raise RuntimeError("Нема такої пісні")
@@ -288,6 +315,19 @@ class Talker:
         if out == "driver" or not music:
             raise RuntimeError("Для пошуку місця потрібен смарт")
         return self.perform(lambda: music.sweep().tobytes(), "", gain, out)
+
+    def compare(self, band, gain, out):
+        if out == "driver" or not effects or "eq" not in features():
+            raise RuntimeError("Для вирівнювання потрібен смарт і свіжий ./setup.sh")
+        plain = {"low": 60, "high": 7800, "mid": 0, "even": 0}      # nothing but the equalizer may change the loudness
+        return self.perform(lambda: effects.compare(band, BANDS), "", gain, out, top=5, shape=plain)
+
+    def set_eq(self, on, gains, gain):
+        self.eq = {"on": on, "gains": [clamp(g, -15, 6, 0) for g in gains][:8] + [0] * (8 - len(gains))}
+        fresh = HERE / "eq.json.new"
+        fresh.write_text(json.dumps(self.eq))
+        fresh.replace(HERE / "eq.json")
+        self.adjust(gain)
 
     def press(self, notes, glide, seq, gain, out):
         with self.lock:
@@ -353,7 +393,7 @@ class Talker:
         finally:
             self.ringing = False
 
-    def perform(self, make, said, gain, out, make_tones=None, top=10):
+    def perform(self, make, said, gain, out, make_tones=None, top=10, shape=None):
         with self.lock:
             self.kill()
             self.job += 1
@@ -368,7 +408,7 @@ class Talker:
                 self.procs, self.what = [self.script("beep.py", stdin=subprocess.PIPE)], "say"
                 self.feed(self.procs[0], "".join(f"{hz:.1f} {s:.5f}\n" for hz, s in line).encode())
             else:
-                self.play("say", data, gain, out)
+                self.play("say", data, min(gain, top), out, shape=shape)
                 self.top = top
         return {"mouth": mouth(data), "said": said}
 
@@ -389,7 +429,7 @@ class Talker:
                 source = self.script("minus.py", stdin=heard.stdout, stdout=subprocess.PIPE)
                 heard.stdout.close()
             try:
-                self.play("live", source, gain, "beeper", live=True, shape=shape)      # never into headphones: it would echo
+                self.play("live", source, gain, "fast" if out == "fast" else "beeper", live=True, shape=shape)      # never into headphones: it would echo
             except BaseException:
                 heard.terminate()
                 raise
@@ -411,13 +451,6 @@ talker = Talker()
 threading.Thread(target=talker.watch, daemon=True).start()
 
 
-def clamp(value, low, high, default):
-    try:
-        return min(high, max(low, float(value)))
-    except (TypeError, ValueError):
-        return default
-
-
 class Handler(BaseHTTPRequestHandler):
     def reply(self, code, body, kind="application/json"):
         data = body if isinstance(body, bytes) else json.dumps(body, ensure_ascii=False).encode()
@@ -436,12 +469,13 @@ class Handler(BaseHTTPRequestHandler):
         if not self.own_host():
             return self.reply(403, {"error": "no"})
         if self.path == "/":
-            names = json.dumps(music.names() | songs.names() if music else {}, ensure_ascii=False).replace("<", "\\u003c")
-            page = (HERE / "index.html").read_text().replace("%TOKEN%", TOKEN).replace("{/*TUNES*/}", names)
+            names = json.dumps(music.names() | songs.names() | effects.names() if music else {}, ensure_ascii=False).replace("<", "\\u003c")
+            page = (HERE / "index.html").read_text().replace("%TOKEN%", TOKEN).replace("{/*TUNES*/}", names).replace("{/*EQ*/}", json.dumps(talker.eq))
             return self.reply(200, page.encode(), "text/html")
         if self.path == "/state":
             a = talker.alarm
-            return self.reply(200, {"busy": talker.state(), "adjustable": adjustable((HERE / "beeper").stat().st_mtime), "ringing": talker.ringing,
+            return self.reply(200, {"busy": talker.state(), "adjustable": "control" in features(), "eq": "eq" in features(),
+                                    "fast": "fast" in features(), "ringing": talker.ringing,
                                     "alarm": a and a["at"].strftime("%H:%M")})
         self.reply(404, {"error": "not found"})
 
@@ -472,6 +506,8 @@ class Handler(BaseHTTPRequestHandler):
                 if not music:
                     raise RuntimeError("Для MIDI потрібен повний ./setup.sh")
                 return self.reply(200, {"tunes": music.add_midi(str(q.get("name")), base64.b64decode(str(q.get("data", ""))))})
+            if self.path == "/compare":
+                return self.reply(200, talker.compare(int(clamp(q.get("band"), 0, 7, 0)), gain, out))
             if self.path == "/sweep":
                 return self.reply(200, talker.sweep(gain, out))
             if self.path == "/keys":
@@ -482,6 +518,9 @@ class Handler(BaseHTTPRequestHandler):
                 talker.set_alarm(q.get("at"), {"tune": tune, "text": str(q.get("text") or "")[:1000], "voice": q.get("voice")})
             elif self.path == "/live":
                 talker.live(gain, out, q.get("shape") or {}, round(clamp(q.get("voices"), 1, 3, 1)), bool(q.get("drums", True)), bool(q.get("minus")))
+            elif self.path == "/eq":
+                with talker.lock:
+                    talker.set_eq(bool(q.get("on")), list(q.get("gains") or []), gain)
             elif self.path == "/adjust":
                 with talker.lock:
                     talker.adjust(gain, q.get("shape") if talker.what == "live" and q.get("shape") else None)

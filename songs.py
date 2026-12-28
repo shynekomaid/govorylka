@@ -1,4 +1,4 @@
-"""The user's own recordings: kept in songs/ as small stereo FLAC, played whole or without the singer."""
+"""The user's own recordings: recordings and tracker music (MOD, XM, S3M, IT). Kept in songs/ as small stereo FLAC, played whole or without the singer."""
 import re, subprocess
 from pathlib import Path
 import numpy as np
@@ -24,7 +24,9 @@ def add(title, data):
     """-> the song as names() gives it"""
     name = re.sub(r"[^\w-]+", "-", Path(title).stem).strip("-")[:80] or "song"
     DIR.mkdir(exist_ok=True)
-    raw, fresh = DIR / f".{name}.in", DIR / f".{name}.new"
+    kind = Path(title).suffix.lower()
+    kind = kind if re.fullmatch(r"\.\w{1,5}", kind) else ""        # old tracker files are known by it
+    raw, fresh = DIR / f".{name}.in{kind}", DIR / f".{name}.new"
     try:
         raw.write_bytes(data)
         convert("-protocol_whitelist", "file", "-i", raw, "-map", "0:a:0", "-map_metadata", "-1", "-t", 900,

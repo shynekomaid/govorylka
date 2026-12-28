@@ -5,3 +5,5 @@ __pycache__/
 midi/
 beeper.new
 songs/
+eq.json
+eq.json.new

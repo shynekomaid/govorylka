@@ -62,7 +62,7 @@ input[type=range]{width:100%;accent-color:var(--gold);margin:8px 0 0}
 select{width:100%;font:inherit;color:var(--silk);background:var(--ink);border:2px solid var(--trace);border-radius:6px;padding:7px;margin-top:4px}
 h2{font-size:16px;margin:26px 0 0;color:var(--dim);font-weight:400}
 .tabs{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:18px;border-bottom:2px solid var(--gold)}
-.tabs button{border:0;border-radius:6px 6px 0 0;background:none;color:var(--dim);padding:9px 10px;font-size:15px}
+.tabs button{border:0;border-radius:6px 6px 0 0;background:none;color:var(--dim);padding:9px 8px;font-size:14px}
 .tabs button[aria-selected=true]{background:var(--gold);color:var(--ink);font-weight:700}
 .note{color:var(--dim);font-size:14px}
 ol.note{padding-left:20px}
@@ -73,6 +73,10 @@ input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
 .button:hover,.button:focus-within{border-color:var(--gold)}
 #pic{display:block;width:100%;max-width:480px;border:2px solid var(--gold);border-radius:6px;background:#000}
 #armed{font-size:20px;color:var(--gold);min-height:30px}
+#bands div{display:grid;grid-template-columns:44px 74px 1fr 62px;gap:12px;align-items:center;margin-bottom:8px}
+#bands button{padding:7px 0}
+#bands output{text-align:right;color:var(--gold)}
+#eqon[aria-pressed=true],#bands button[aria-pressed=true]{background:var(--gold);border-color:var(--gold);color:var(--ink);font-weight:700}
 #piano{position:relative;height:190px;display:flex;touch-action:none;user-select:none}
 #piano .w{flex:1;background:#f1f3e8;border:1px solid var(--ink);border-radius:0 0 6px 6px;display:flex;align-items:flex-end;justify-content:center;color:#7d837c;font-size:13px;padding-bottom:6px}
 #piano .b{position:absolute;top:0;height:60%;background:var(--ink);border-radius:0 0 5px 5px;z-index:1}
@@ -108,7 +112,7 @@ input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
 <p id="bubble" role="status"></p>
 <button id="stop" title="Esc">Заткнути</button>
 <div class="knobs">
-  <label>Чим грати<select id="out"><option value="beeper">Смарт: трюк з мамкою</option><option value="driver">Звичайний біп</option><option value="headphones">Навушники</option></select></label>
+  <label>Чим грати<select id="out"><option value="beeper">Смарт: трюк з мамкою</option><option value="fast">Смарт 2: мільйон смикань</option><option value="driver">Звичайний біп</option><option value="headphones">Навушники</option></select></label>
   <label>Нахабність<output id="gainv"></output><input id="gain" type="range" min="1" max="10" step="1" value="5"></label>
   <label>Швидкість<output id="speedv"></output><input id="speed" type="range" min=".5" max="1.8" step=".1" value="1"></label>
   <p id="bare" hidden>Звичайний біп грає лише ноти. Щоб говорив, вибери смарт.</p>
@@ -154,9 +158,11 @@ input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
   <div class="tab" data-name="Концерт">
     <div class="row" id="tunes"></div>
     <h2>Свої пісні</h2>
-    <div class="row" id="mine"><label class="button">+ Додати пісню або MIDI<input id="midi" type="file" accept=".mid,.midi,audio/*,video/mp4,video/webm"></label></div>
+    <div class="row" id="mine"><label class="button">+ Додати пісню або MIDI<input id="midi" type="file" accept=".mid,.midi,.mod,.xm,.s3m,.it,audio/*,video/mp4,video/webm"></label></div>
+    <h2>Ефекти</h2>
+    <div class="row" id="fx"></div>
     <div class="knobs"><label>Версія<select id="minus"><option value="">плюс, з мелодією чи голосом</option><option value="1">мінус, співаєш ти</option></select></label><label>Барабани<select id="drums"><option value="intro">на вступі</option><option value="all">весь час</option><option value="none">без них</option></select></label></div>
-    <p class="note">MP3, FLAC, M4A до 40 МБ або .mid до 250 КБ. Лишається тільки на цьому компі. На MIDI Говорілка ще й співає твій текст.</p>
+    <p class="note">MP3, FLAC, M4A, трекерні MOD, XM, S3M, IT до 40 МБ або .mid до 250 КБ. Лишається тільки на цьому компі. На MIDI Говорілка ще й співає твій текст.</p>
   </div>
 
   <div class="tab" data-name="Піаніно">
@@ -188,6 +194,16 @@ input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
     <p id="armed" role="status"></p>
     <p class="note">Комп має бути ввімкнений і не спати, а Говорілка запущена. Після перезапуску заводь знову. Зупиняється кнопкою «Заткнути».</p>
   </div>
+  <div class="tab" data-name="Слух">
+    <p class="lead">Кожен пищик на одних нотах кричить, а на інших мовчить. Вирівняй його на слух, і гарнішим стане все.</p>
+    <p id="oldeq" class="warn" hidden>Запрацює після ./setup.sh, він спитає пароль.</p>
+    <div id="bands"></div>
+    <div class="row">
+      <button id="eqon" aria-pressed="true">Вирівняно</button>
+      <button id="eqzero">Скинути</button>
+    </div>
+    <ol class="note"><li>Спершу притули пищик туди, де він житиме.</li><li>Тисни ▶ біля ноти. Чути дві по черзі: зразок і цю.</li><li>Крути повзунок, доки обидві стануть однаково гучні. Дуже слабку не витягай до кінця, краще прикрути сильні.</li><li>Увімкни музику й натискай «Вирівняно», щоб порівняти.</li></ol>
+  </div>
 </section>
 </main>
 <script>
@@ -218,13 +234,14 @@ function fail(e){quiet();show("err",e.message==="Failed to fetch"?"Сервер 
 const say=tune=>perform("/say",tune?"Розспівується":"Думає, що сказати",tune?"♪ ":"",{text:$("text").value,voice:$("voice").value,tune,band:!!$("band").value});
 const play=tune=>perform("/music","Прокашлюється","♫ ",{tune,drums:$("drums").value,minus:!!$("minus").value});
 async function perform(path,wait,mark,body,during){
+ comparing=-1;eqShow();
  const me=++run;clearInterval(timer);mode=null;open(0);show("think",wait);
  try{const r=await call(path,{...body,speed:$("speed").value,gain:$("gain").value,out:$("out").value});
   if(me!==run||!r.mouth?.length)return;
   show("talk",during||mark+r.said);const t0=performance.now();
   timer=setInterval(()=>{const i=(performance.now()-t0)/40|0;i<r.mouth.length?open(r.mouth[i]*(path!=="/say"?.3+.7*Math.abs(Math.sin(i*.4)):1)):quiet()},40)
  }catch(e){if(me===run)fail(e)}}
-async function stop(){run++;quiet();$("bubble").textContent="Образився";try{await call("/stop")}catch(e){fail(e)}}
+async function stop(){comparing=-1;eqShow();run++;quiet();$("bubble").textContent="Образився";try{await call("/stop")}catch(e){fail(e)}}
 // how the live sound is shaped: name, min, max, step, title, hint, how to show it
 const pc=v=>Math.round(v*100)+"%",SLIDERS=[
  ["mid",-6,14,1,"Розбірливість","голос уперед, на багато стає різким",v=>(v>0?"+":"")+v+" дБ"],
@@ -261,7 +278,7 @@ $("voices").onchange=$("humdrums").onchange=$("karaoke").onchange=again;shaped(t
 let rang=false;
 setInterval(async()=>{try{const s=await(await fetch("/state")).json();
  $("armed").textContent=s.ringing?"ВСТАВАЙ":s.alarm?"Заведено на "+s.alarm:"";
- $("old").hidden=s.adjustable||$("out").value==="driver";$("live").textContent=mode==="live"?"Досить повторювати":"Повторювати за компом";
+ $("oldeq").hidden=s.eq;$("out").options[1].disabled=!s.fast;$("old").hidden=s.adjustable||$("out").value==="driver";$("live").textContent=mode==="live"?"Досить повторювати":"Повторювати за компом";
  if(s.ringing){rang=true;if(app.className!=="talk"){run++;clearInterval(timer);show("talk","ВСТАВАЙ");timer=setInterval(()=>open(Math.random()),90)}}
  else if(rang){rang=false;quiet()}
  if(mode==="live"&&s.busy!=="live"){quiet();$("bubble").textContent="Замовк"}}catch(e){if(mode)fail(e)}},2000);
@@ -269,9 +286,9 @@ $("say").onclick=()=>say();$("sing").onclick=()=>say($("tune").value);$("stop").
 $("random").onclick=()=>{$("text").value=`${pick(WHO)} ${pick(DID)} ${pick(WHAT)}. ${pick(END)}`;say()};
 for(const[k,v]of Object.entries(PHRASES)){const b=document.createElement("button");b.textContent=k;b.title=v;b.onclick=()=>{$("text").value=v;say()};$("phrases").append(b)}
 function addTune(k,name){
- const song=k.startsWith("song:");
+ const song=/^(song|fx):/.test(k);
  if(!song)$("tune").append(new Option(name,k));if(!song)$("wake").append(new Option(name+", з барабанами",k));
- const b=document.createElement("button");b.textContent="♫ "+name;b.onclick=()=>play(k);$(/^(midi|song):/.test(k)?"mine":"tunes").append(b)}
+ const b=document.createElement("button");const fx=k.startsWith("fx:");b.textContent=(fx?"":"♫ ")+name;b.onclick=()=>play(k);$(fx?"fx":/^(midi|song):/.test(k)?"mine":"tunes").append(b)}
 for(const[k,name]of Object.entries(TUNES))addTune(k,name);
 $("midi").onchange=async e=>{const f=e.target.files[0];if(!f)return;
  try{const midi=/\.midi?$/i.test(f.name);if(f.size>(midi?250000:4e7))throw new Error(midi?"Завеликий, треба до 250 КБ":"Завелика, треба до 40 МБ");
@@ -334,6 +351,17 @@ $("file").onchange=async e=>{const f=e.target.files[0];if(!f)return;try{photo=aw
 $("send").onclick=()=>{const d=pic.getImageData(0,0,320,240).data;let s="";for(let i=0;i<d.length;i+=4)s+=String.fromCharCode(d[i],d[i+1],d[i+2]);
  perform("/picture","Розводить фарби","",{rgb:btoa(s)},"Малює. Не дихай 37 секунд")};
 $("sweep").onclick=()=>perform("/sweep","Прокашлюється","",{},"Совай мене по корпусу і слухай, де гучніше");
+// evening out by ear
+const EQ={/*EQ*/},BANDS=[400,600,900,1300,1900,2800,4000,5800];let comparing=-1,eqing;
+function eqShow(){BANDS.forEach((f,i)=>{const d=$("bands").children[i],g=EQ.gains[i];if(i!==3)d.querySelector("input").value=g;d.querySelector("output").textContent=i===3?"зразок":(g>0?"+":"")+g+" дБ";const p=d.querySelector("button");if(p)p.setAttribute("aria-pressed",i===comparing)});
+ $("eqon").setAttribute("aria-pressed",EQ.on);$("eqon").textContent=EQ.on?"Вирівняно":"Як було"}
+function eqSend(){eqShow();clearTimeout(eqing);eqing=setTimeout(()=>call("/eq",{...EQ,gain:$("gain").value}).catch(fail),40)}
+BANDS.forEach((f,i)=>{const d=document.createElement("div");
+ d.innerHTML=i===3?`<span></span><span>${f} Гц</span><span></span><output></output>`:`<button class="voice" aria-label="Порівняти ${f} герц">▶</button><span>${f} Гц</span><input type="range" min="-15" max="6" step="1" aria-label="${f} герц"><output></output>`;
+ $("bands").append(d);if(i===3)return;
+ d.querySelector("input").oninput=e=>{EQ.gains[i]=+e.target.value;EQ.on=true;eqSend()};
+ d.querySelector("button").onclick=()=>{if(comparing===i)return stop();perform("/compare","Настроюється","",{band:i},"Зразок, потім "+f+" Гц. Мають бути однакові");comparing=i;eqShow()}});
+$("eqon").onclick=()=>{EQ.on=!EQ.on;eqSend()};$("eqzero").onclick=()=>{EQ.gains=Array(8).fill(0);eqSend()};eqShow();
 // alarm
 const alarm=at=>call("/alarm",{at,tune:$("wake").value,text:$("wake").value==="text"?$("text").value:"",voice:$("voice").value}).then(()=>{$("armed").textContent=at?"Заведено на "+at:"Скасовано"}).catch(fail);
 $("arm").onclick=()=>{if($("when").value)alarm($("when").value)};$("disarm").onclick=()=>alarm(null);
