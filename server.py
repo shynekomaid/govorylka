@@ -4,11 +4,12 @@
 Start with ./govorylka.sh. Listens on 127.0.0.1 only; every command needs the token
 from the page, so other sites open in the browser cannot make the computer swear.
 """
-import array, base64, datetime, functools, json, math, os, secrets, shutil, signal, struct, subprocess, sys
+import array, base64, datetime, functools, json, math, os, queue, secrets, shutil, signal, struct, subprocess, sys
 import threading, time, urllib.parse, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import notices
 from words import speakable
 
 HERE = Path(__file__).resolve().parent
@@ -23,9 +24,9 @@ DEVICE = os.environ.get("BEEP_DEVICE", "/dev/input/by-path/platform-pcspkr-event
 
 try:
     from piper_tts import PiperVoice, SynthesisConfig
-    import effects, music, numpy as np, sing, songs, sstv
+    import effects, lights, music, numpy as np, sing, songs, sstv
 except ImportError:
-    PiperVoice = effects = music = sing = songs = sstv = None
+    PiperVoice = effects = lights = music = sing = songs = sstv = None
 
 
 @functools.lru_cache(maxsize=4)
@@ -69,6 +70,10 @@ def clamp(value, low, high, default):
         return min(high, max(low, float(value)))
     except (TypeError, ValueError):
         return default
+
+
+def clock(text):
+    return time.strftime("%H:%M", time.strptime(str(text), "%H:%M"))
 
 
 def check_driver():
@@ -160,6 +165,15 @@ class Talker:
         self.procs, self.what, self.job, self.voice = [], None, 0, None
         self.control, self.top, self.shape = None, 10, {}
         self.eq = load_eq()
+        self.lights = lights.Lights() if lights else None
+        self.waiting = queue.Queue(3)
+        self.notices = notices.Notices(self.hear)
+        self.settings = {"lights": False, "notices": False, "whole": False, "from": "22:00", "to": "09:00", "voice": "tetiana", "gain": 5, "out": "beeper"}
+        try:
+            self.settings |= {k: v for k, v in json.loads((HERE / "settings.json").read_text()).items() if k in self.settings}
+        except (OSError, ValueError, AttributeError):
+            pass
+        self.apply()
         self.keys, self.keys_out, self.seq, self.alarm, self.ringing = None, None, 0, None, False
 
     def wav16k(self, text, who, speed, tune=None, band=False):
@@ -263,7 +277,46 @@ class Talker:
         except (BrokenPipeError, ValueError):
             pass
 
+    def apply(self):
+        q = self.settings
+        if self.lights:
+            self.lights.on = bool(q["lights"])
+        self.notices.set(bool(q["notices"]), bool(q["whole"]), (str(q["from"]), str(q["to"])))
+
+    def change(self, q):
+        """New settings from the page; only the known ones."""
+        good = {"lights": bool, "notices": bool, "whole": bool, "from": clock, "to": clock, "gain": lambda g: clamp(g, 1, 10, 5),
+                "voice": lambda v: v if v in VOICES else "tetiana", "out": lambda o: o if o in ("fast", "headphones") else "beeper"}
+        self.settings |= {k: f(q[k]) for k, f in good.items() if k in q}
+        fresh = HERE / "settings.json.new"
+        fresh.write_text(json.dumps(self.settings))
+        fresh.replace(HERE / "settings.json")
+        self.apply()
+        if self.lights and not self.settings["lights"]:
+            self.lights.stop()
+
+    def hear(self, text):
+        try:
+            self.waiting.put_nowait(text)
+        except queue.Full:                                          # a flood: the rest is not worth hearing
+            pass
+
+    def announce(self):
+        """Say the notifications one by one, never over something that is playing."""
+        while True:
+            text, end = self.waiting.get(), time.monotonic() + 20
+            while (self.state() or self.ringing) and time.monotonic() < end:
+                time.sleep(.3)
+            if self.state() or self.ringing or not self.settings["notices"]:
+                continue
+            try:
+                self.say(text, self.settings["voice"], 1, self.settings["gain"], self.settings["out"])
+            except (RuntimeError, OSError, subprocess.CalledProcessError):
+                print("Сповіщення не прочиталось", flush=True)      # its words stay out of the log
+
     def kill(self):
+        if self.lights:
+            self.lights.stop()
         if self.keys:
             self.keys.stop()
             self.keys = None
@@ -316,6 +369,14 @@ class Talker:
         if out == "driver":
             raise RuntimeError("Картинку передає лише смарт")
         return self.perform(lambda: sstv.encode(rgb).tobytes(), "", min(gain, 5), out, top=5)     # louder spoils the colours
+
+    def ghost(self, rgb, gain, out):
+        if out == "driver" or not effects:
+            raise RuntimeError("Картинку грає лише смарт")
+        if len(rgb) != 320 * 240 * 3:
+            raise RuntimeError("Картинка не того розміру")
+        plain = {"low": 60, "high": 7800, "mid": 0, "even": 0}
+        return self.perform(lambda: effects.ghost(rgb), "", gain, out, top=5, shape=plain)
 
     def sweep(self, gain, out):
         if out == "driver" or not music:
@@ -416,6 +477,8 @@ class Talker:
             else:
                 self.play("say", data, min(gain, top), out, shape=shape)
                 self.top = top
+            if self.lights:
+                self.lights.play(data)
         return {"mouth": mouth(data), "said": said}
 
     def live(self, gain, out, shape, voices, drums, minus=False):
@@ -441,6 +504,8 @@ class Talker:
                 raise
             if minus:
                 self.procs.insert(0, heard)
+            if self.lights:
+                self.lights.follow("@DEFAULT_MONITOR@")
 
     def stop(self):
         self.ringing = False
@@ -455,6 +520,7 @@ class Talker:
 
 talker = Talker()
 threading.Thread(target=talker.watch, daemon=True).start()
+threading.Thread(target=talker.announce, daemon=True).start()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -476,7 +542,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(403, {"error": "no"})
         if self.path == "/":
             names = json.dumps(music.names() | songs.names() | effects.names() if music else {}, ensure_ascii=False).replace("<", "\\u003c")
-            page = (HERE / "index.html").read_text().replace("%TOKEN%", TOKEN).replace("{/*TUNES*/}", names).replace("[/*SIGNALS*/]", json.dumps(list(effects.SIGNALS) if effects else [])).replace("{/*EQ*/}", json.dumps(talker.eq))
+            page = (HERE / "index.html").read_text().replace("%TOKEN%", TOKEN).replace("{/*TUNES*/}", names).replace("[/*SIGNALS*/]", json.dumps(list(effects.SIGNALS) if effects else [])).replace("{/*SET*/}", json.dumps(talker.settings)).replace("{/*EQ*/}", json.dumps(talker.eq))
             return self.reply(200, page.encode(), "text/html")
         if self.path.startswith("/midi/") and effects and self.path[6:].removesuffix(".mid") in effects.SIGNALS:
             return self.reply(200, effects.midi(self.path[6:].removesuffix(".mid")), "audio/midi")
@@ -484,6 +550,7 @@ class Handler(BaseHTTPRequestHandler):
             a = talker.alarm
             return self.reply(200, {"busy": talker.state(), "adjustable": "control" in features(), "eq": "eq" in features(),
                                     "fast": "fast" in features(), "ringing": talker.ringing,
+                                    "lamps": bool(lights) and lights.allowed(), "notices": talker.notices.alive(),
                                     "alarm": a and a["at"].strftime("%H:%M")})
         self.reply(404, {"error": "not found"})
 
@@ -525,6 +592,11 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     raise RuntimeError("Нема такої пісні")
                 return self.reply(200, {"tunes": list(music.names() | songs.names() | effects.names())})
+            if self.path == "/ghost":
+                return self.reply(200, talker.ghost(base64.b64decode(str(q.get("rgb", ""))), gain, out))
+            if self.path == "/settings":
+                talker.change(q)
+                return self.reply(200, {"ok": True})
             if self.path == "/sweep":
                 return self.reply(200, talker.sweep(gain, out))
             if self.path == "/keys":

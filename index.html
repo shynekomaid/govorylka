@@ -17,7 +17,7 @@ header{grid-column:1/-1;position:sticky;top:0;z-index:3;display:flex;flex-wrap:w
 h1{margin:0 0 6px;font-size:26px;letter-spacing:-.02em}
 /* the hero: a buzzer with a face */
 .stage{position:sticky;top:86px;text-align:center}
-#sweep{width:100%;margin-top:8px;font-size:14px;padding:9px 6px}
+#lamps,#sweep{width:100%;margin-top:8px;font-size:14px;padding:9px 6px}
 svg{width:100%;height:auto;display:block;overflow:visible}
 #head{transform-origin:160px 160px}
 .talk #head{animation:shake .12s infinite alternate}
@@ -84,7 +84,7 @@ input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
 .find input{flex:1;min-width:0;margin:0!important;font-size:17px!important}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 14px}
 .chips button{border-radius:99px;padding:5px 13px;font-size:14px}
-.chips button[aria-pressed=true],#loop[aria-pressed=true]{background:var(--gold);border-color:var(--gold);color:var(--ink);font-weight:700}
+.chips button[aria-pressed=true],#loop[aria-pressed=true],#lamps[aria-pressed=true]{background:var(--gold);border-color:var(--gold);color:var(--ink);font-weight:700}
 #cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(228px,1fr));gap:8px}
 .how{display:grid;grid-template-columns:1fr 1fr auto;gap:12px;align-items:end;margin-bottom:14px;font-size:14px}
 .how .button{padding:8px 14px;font-size:16px}
@@ -143,6 +143,7 @@ input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
   </g>
 </svg>
 <p id="bubble" role="status"></p>
+<button id="lamps" aria-pressed="false" title="Num, Caps і Scroll блимають під музику">Світломузика</button>
 <button id="sweep" class="voice" title="Гуде вгору і вниз: соваєш пищик по корпусу і слухаєш, де гучніше">Де краще притулити?</button>
 </section>
 
@@ -205,11 +206,15 @@ input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
     <canvas id="pic" width="320" height="240"></canvas>
     <div class="row">
       <button id="send" class="voice main">Передати, 37 секунд</button>
+      <button id="ghost" class="voice main">Сховати у звук, 9 секунд</button>
       <label class="button">Своя картинка<input id="file" type="file" accept="image/*"></label>
       <button id="face">Моє обличчя</button>
     </div>
     <div class="row"><input id="caption" type="text" maxlength="60" aria-label="Підпис на картинці" placeholder="Підпис на картинці"></div>
+    <h2>Передати: телефон намалює сам</h2>
     <ol class="note"><li>На телефоні відкрий програму для SSTV, на Android це Robot36.</li><li>Піднеси телефон до пищика впритул і тисни «Передати».</li><li>Сиди тихо й дивись, як малює. Якщо сніжить, додай нахабності до 5.</li></ol>
+    <h2>Сховати у звук: чути виття, а видно картинку</h2>
+    <ol class="note"><li>На телефоні відкрий будь-який аналізатор спектра з «водоспадом» (spectrogram, waterfall), наприклад Spectroid.</li><li>Піднеси впритул і тисни «Сховати у звук». Картинка з'явиться між 600 і 6600 Гц.</li><li>Найкраще видно просте й контрастне: напис, обличчя, силует.</li></ol>
   </div>
 
   <div class="tab" data-name="Будильник">
@@ -221,6 +226,18 @@ input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
     <div class="row"><button id="arm" class="main">Завести</button><button id="disarm">Скасувати</button></div>
     <p id="armed" role="status"></p>
     <p class="note">Комп має бути ввімкнений і не спати, а Говорілка запущена. Після перезапуску заводь знову. Зупиняється кнопкою «Заткнути».</p>
+  </div>
+  <div class="tab" data-name="Сповіщення">
+    <p class="lead">Прийшло повідомлення, і пищик каже з корпуса, хто пише. Музику не перебиває, чекає до 20 секунд.</p>
+    <div class="row"><button id="tell" class="main" aria-pressed="false">Читати сповіщення</button><button id="telltest" class="voice">Спробувати голос</button></div>
+    <p id="telling" role="status" class="warn"></p>
+    <div class="knobs">
+      <label>Що казати<select id="whole"><option value="">лише хто або що</option><option value="1">разом із текстом, чутно всім</option></select></label>
+      <label>Чий голос<select id="tellvoice"><option value="tetiana">Тетяна</option><option value="mykyta">Микита</option><option value="lada">Лада</option></select></label>
+      <label>Тихо з<input id="from" type="time"></label>
+      <label>Тихо до<input id="to" type="time"></label>
+    </div>
+    <p class="note">Гучність і «Чим грати» беруться з плеєра внизу в мить, коли щось тут міняєш. Коди з цифр і посилання вголос не читаються, а самі сповіщення ніде не зберігаються.</p>
   </div>
   <div class="tab" data-name="Слух">
     <p class="lead">Кожен пищик на одних нотах кричить, а на інших мовчить. Вирівняй його на слух, і гарнішим стане все.</p>
@@ -319,7 +336,7 @@ $("voices").onchange=$("humdrums").onchange=$("karaoke").onchange=again;shaped(t
 let rang=false;
 setInterval(async()=>{try{const s=await(await fetch("/state")).json();
  $("armed").textContent=s.ringing?"ВСТАВАЙ":s.alarm?"Заведено на "+s.alarm:"";
- $("oldeq").hidden=s.eq;if(!s.fast&&$("out").value==="fast"){$("out").value="beeper";knobs()}$("out").options[1].disabled=!s.fast;$("old").hidden=s.adjustable||$("out").value==="driver";$("live").textContent=mode==="live"?"Досить повторювати":"Повторювати за компом";
+ $("oldeq").hidden=s.eq;lampsOk=s.lamps;$("telling").textContent=SET.notices&&!s.notices?"Не чую системних сповіщень":SET.notices?"Слухаю, тихі години з "+SET.from+" до "+SET.to:"";if(!s.fast&&$("out").value==="fast"){$("out").value="beeper";knobs()}$("out").options[1].disabled=!s.fast;$("old").hidden=s.adjustable||$("out").value==="driver";$("live").textContent=mode==="live"?"Досить повторювати":"Повторювати за компом";
  if(s.ringing){rang=true;if(app.className!=="talk"){run++;clearInterval(timer);show("talk","ВСТАВАЙ");timer=setInterval(()=>open(Math.random()),90)}}
  else if(rang){rang=false;quiet()}
  if(mode==="live"&&s.busy!=="live"){quiet();$("bubble").textContent="Замовк"}}catch(e){if(mode)fail(e)}},2000);
@@ -421,6 +438,17 @@ addEventListener("dragleave",e=>{if(!e.relatedTarget)document.body.classList.rem
 addEventListener("drop",e=>{document.body.classList.remove("drop");const all=[...e.dataTransfer.files],f=all[0];if(!f)return;e.preventDefault();if(f.type.startsWith("image/")){openTab(4);usePhoto(f)}else learnAll(all)});
 $("send").onclick=()=>{const d=pic.getImageData(0,0,320,240).data;let s="";for(let i=0;i<d.length;i+=4)s+=String.fromCharCode(d[i],d[i+1],d[i+2]);
  perform("/picture","Розводить фарби","",{rgb:btoa(s)},"Малює. Не дихай 37 секунд")};
+$("ghost").onclick=()=>{const d=pic.getImageData(0,0,320,240).data;let s="";for(let i=0;i<d.length;i+=4)s+=String.fromCharCode(d[i],d[i+1],d[i+2]);
+ perform("/ghost","Ховає картинку","",{rgb:btoa(s)},"Виє, а в спектрі картинка")};
+// lamps and notifications
+const SET={/*SET*/};let lampsOk=false;
+const save=q=>{Object.assign(SET,q);settings();return call("/settings",q).catch(fail)};
+function settings(){$("lamps").setAttribute("aria-pressed",SET.lights);$("tell").setAttribute("aria-pressed",SET.notices);$("tell").textContent=SET.notices?"Досить читати":"Читати сповіщення";
+ $("whole").value=SET.whole?"1":"";$("tellvoice").value=SET.voice;$("from").value=SET.from;$("to").value=SET.to}
+$("lamps").onclick=()=>{if(!SET.lights&&!lampsOk){$("bubble").textContent="Дозволь лампочки: ./lights.sh у терміналі, він спитає пароль";return}save({lights:!SET.lights})};
+const tell=on=>save({notices:on,whole:!!$("whole").value,voice:$("tellvoice").value,from:$("from").value||"22:00",to:$("to").value||"09:00",gain:$("gain").value,out:$("out").value});
+$("tell").onclick=()=>tell(!SET.notices);for(const id of["whole","tellvoice","from","to"])$(id).onchange=()=>tell(SET.notices);
+$("telltest").onclick=()=>perform("/say","Прокашлюється","",{text:"Тобі пише кіт. Де їжа?",voice:$("tellvoice").value});settings();
 $("sweep").onclick=()=>perform("/sweep","Прокашлюється","",{},"Совай мене по корпусу і слухай, де гучніше");
 // evening out by ear
 const EQ={/*EQ*/},BANDS=[400,600,900,1300,1900,2800,4000,5800];let comparing=-1,eqing;

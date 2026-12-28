@@ -7,3 +7,5 @@ beeper.new
 songs/
 eq.json
 eq.json.new
+settings.json
+settings.json.new

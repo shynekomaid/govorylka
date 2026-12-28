@@ -321,6 +321,26 @@ def play(tune, say):
     return (y / np.abs(y).max() * 28000).astype(np.int16).tobytes()
 
 
+def ghost(rgb, seconds=9, low=600, high=6600):
+    """A 320x240 picture as sound: its rows are pitches, so an app that draws a spectrogram shows it."""
+    grey = np.frombuffer(rgb, np.uint8).reshape(240, 320, 3).astype(float) @ (.3, .59, .11)
+    grey = grey.reshape(120, 2, 160, 2).mean((1, 3))[::-1]          # the bottom row is the lowest pitch
+    a, b = np.percentile(grey, (5, 98))
+    shine = np.clip((grey - a) / max(b - a, 1), 0, 1)
+    if shine.mean() > .55:                                          # on a light picture the dark parts sound
+        shine = 1 - shine
+    shine = shine ** 2
+    n = int(seconds * RATE)
+    x, at = np.arange(n) / RATE, (np.arange(160) + .5) * n / 160
+    rng = np.random.default_rng(5)
+    y = sum(np.interp(np.arange(n), at, row) * np.sin(2 * np.pi * (f * x + rng.random()))
+            for f, row in zip(np.linspace(low, high, 120), shine))
+    size = RATE // 5                                                # an even loudness, or bright columns would choke
+    level = np.sqrt(np.convolve(y ** 2, np.ones(size) / size, "same"))
+    y = y / (level + .25 * level.max() + 1e-9)
+    return (fade(y / np.abs(y).max(), .02, .05) * 2300).astype(np.int16).tobytes()
+
+
 def compare(band, bands, seconds=90):
     """The reference note and this one in turn, wobbling a little so that the room does not matter."""
     x = np.arange(int(.55 * RATE)) / RATE
