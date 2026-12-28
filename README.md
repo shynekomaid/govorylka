@@ -172,6 +172,8 @@ ffmpeg -loglevel error -i пісня.mp3 -f s16le -ac 1 -ar 16000 - | piper/venv
 
 ## Подяки й ліцензії
 
+Код Говорілки: [MIT](LICENSE). Виняток один, запис сирени в `sounds/`, у нього своя ліцензія, вона нижче.
+
 - Голос: [Piper](https://github.com/OHF-Voice/piper1-gpl) і українська модель із [piper-voices](https://huggingface.co/rhasspy/piper-voices). `setup.sh` качає їх окремо, у репозиторії їх нема.
 - Текст звуком: [ggwave](https://github.com/ggerganov/ggwave) Георгія Герганова, MIT. Теж качається окремо.
 - Сирена: `sounds/air-raid-2022-lystopad.ogg`, [Lystopad, Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Air_Raid_Alert_-_Ukraine_during_russian_invasion_2022.ogg), [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Під час відтворення обробляється для пищика.
