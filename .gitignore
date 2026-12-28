@@ -4,3 +4,4 @@ __pycache__/
 .claude/
 midi/
 beeper.new
+songs/

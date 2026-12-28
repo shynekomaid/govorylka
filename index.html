@@ -44,6 +44,8 @@ button{font:inherit;color:var(--silk);background:var(--pcb2);border:2px solid va
 button:hover{border-color:var(--gold)}
 button:disabled,select:disabled,input:disabled{opacity:.4;cursor:not-allowed}
 button:disabled:hover{border-color:var(--trace)}
+.check{display:block;margin:12px 0;cursor:pointer}
+.check input{accent-color:var(--gold);width:17px;height:17px;vertical-align:-3px}
 .warn{color:var(--gold)}
 #sliders small{display:block;color:var(--dim)}
 #presets button[aria-pressed=true]{background:var(--gold);border-color:var(--gold);color:var(--ink);font-weight:700}
@@ -140,6 +142,7 @@ input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
     <div id="smart">
       <h2>Що граємо</h2>
       <div class="row" id="presets"></div>
+      <label class="check"><input id="karaoke" type="checkbox"> Караоке: прибрати голос на ходу</label>
       <div class="knobs" id="sliders"></div>
     </div>
     <div id="hum" class="knobs">
@@ -151,9 +154,9 @@ input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
   <div class="tab" data-name="Концерт">
     <div class="row" id="tunes"></div>
     <h2>Свої пісні</h2>
-    <div class="row" id="mine"><label class="button">+ Додати MIDI<input id="midi" type="file" accept=".mid,.midi,audio/midi"></label></div>
-    <div class="knobs"><label>Барабани<select id="drums"><option value="intro">на вступі</option><option value="all">весь час</option><option value="none">без них</option></select></label></div>
-    <p class="note">Підійде будь-який .mid до 250 КБ. Лишається тільки на цьому компі, і співати на нього теж можна.</p>
+    <div class="row" id="mine"><label class="button">+ Додати пісню або MIDI<input id="midi" type="file" accept=".mid,.midi,audio/*,video/mp4,video/webm"></label></div>
+    <div class="knobs"><label>Версія<select id="minus"><option value="">плюс, з мелодією чи голосом</option><option value="1">мінус, співаєш ти</option></select></label><label>Барабани<select id="drums"><option value="intro">на вступі</option><option value="all">весь час</option><option value="none">без них</option></select></label></div>
+    <p class="note">MP3, FLAC, M4A до 40 МБ або .mid до 250 КБ. Лишається тільки на цьому компі. На MIDI Говорілка ще й співає твій текст.</p>
   </div>
 
   <div class="tab" data-name="Піаніно">
@@ -213,7 +216,7 @@ async function call(path,body={}){
  const j=await r.json();if(!r.ok)throw new Error(j.error);return j}
 function fail(e){quiet();show("err",e.message==="Failed to fetch"?"Сервер помер. Запусти ./govorylka.sh":e.message)}
 const say=tune=>perform("/say",tune?"Розспівується":"Думає, що сказати",tune?"♪ ":"",{text:$("text").value,voice:$("voice").value,tune,band:!!$("band").value});
-const play=tune=>perform("/music","Прокашлюється","♫ ",{tune,drums:$("drums").value});
+const play=tune=>perform("/music","Прокашлюється","♫ ",{tune,drums:$("drums").value,minus:!!$("minus").value});
 async function perform(path,wait,mark,body,during){
  const me=++run;clearInterval(timer);mode=null;open(0);show("think",wait);
  try{const r=await call(path,{...body,speed:$("speed").value,gain:$("gain").value,out:$("out").value});
@@ -251,10 +254,10 @@ function shaped(quietly){
 async function live(){
  if(mode==="live")return stop();
  const me=++run;clearInterval(timer);
- try{await call("/live",{gain:$("gain").value,out:$("out").value,shape,voices:$("voices").value,drums:!!$("humdrums").value});if(me!==run)return;mode="live";$("live").textContent="Досить повторювати";show("talk live",$("out").value==="driver"?"Підслуховує і підспівує нотами":"Підслуховує і повторює");
+ try{await call("/live",{gain:$("gain").value,out:$("out").value,shape,voices:$("voices").value,drums:!!$("humdrums").value,minus:$("karaoke").checked});if(me!==run)return;mode="live";$("live").textContent="Досить повторювати";show("talk live",$("out").value==="driver"?"Підслуховує і підспівує нотами":"Підслуховує і повторює");
   timer=setInterval(()=>open(Math.random()*.8),90)}catch(e){if(me===run)fail(e)}}
 const again=()=>{if(mode==="live"){mode=null;live()}};
-$("voices").onchange=$("humdrums").onchange=again;shaped(true);
+$("voices").onchange=$("humdrums").onchange=$("karaoke").onchange=again;shaped(true);
 let rang=false;
 setInterval(async()=>{try{const s=await(await fetch("/state")).json();
  $("armed").textContent=s.ringing?"ВСТАВАЙ":s.alarm?"Заведено на "+s.alarm:"";
@@ -266,16 +269,19 @@ $("say").onclick=()=>say();$("sing").onclick=()=>say($("tune").value);$("stop").
 $("random").onclick=()=>{$("text").value=`${pick(WHO)} ${pick(DID)} ${pick(WHAT)}. ${pick(END)}`;say()};
 for(const[k,v]of Object.entries(PHRASES)){const b=document.createElement("button");b.textContent=k;b.title=v;b.onclick=()=>{$("text").value=v;say()};$("phrases").append(b)}
 function addTune(k,name){
- $("tune").append(new Option(name,k));$("wake").append(new Option(name+", з барабанами",k));
- const b=document.createElement("button");b.textContent="♫ "+name;b.onclick=()=>play(k);$(k.startsWith("midi:")?"mine":"tunes").append(b)}
+ const song=k.startsWith("song:");
+ if(!song)$("tune").append(new Option(name,k));if(!song)$("wake").append(new Option(name+", з барабанами",k));
+ const b=document.createElement("button");b.textContent="♫ "+name;b.onclick=()=>play(k);$(/^(midi|song):/.test(k)?"mine":"tunes").append(b)}
 for(const[k,name]of Object.entries(TUNES))addTune(k,name);
 $("midi").onchange=async e=>{const f=e.target.files[0];if(!f)return;
- try{if(f.size>250000)throw new Error("Завеликий, треба до 250 КБ");
+ try{const midi=/\.midi?$/i.test(f.name);if(f.size>(midi?250000:4e7))throw new Error(midi?"Завеликий, треба до 250 КБ":"Завелика, треба до 40 МБ");
+  if(!midi){show("think","Вчить пісню");const a=await fetch("/song?"+encodeURIComponent(f.name),{method:"POST",headers:{"X-Token":TOKEN},body:f}),j=await a.json();
+   if(!a.ok)throw new Error(j.error);show("");return learned(j.tunes)}
   let s="";for(const c of new Uint8Array(await f.arrayBuffer()))s+=String.fromCharCode(c);
   const r=await call("/midi",{name:f.name,data:btoa(s)});
-  for(const[k,name]of Object.entries(r.tunes))if(!(k in TUNES)){TUNES[k]=name;addTune(k,name)}
-  $("bubble").textContent="Вивчив: "+Object.values(r.tunes)[0]}catch(x){fail(x)}
- e.target.value=""};
+  learned(r.tunes)}catch(x){fail(x)}finally{e.target.value=""}};
+function learned(tunes){for(const[k,name]of Object.entries(tunes))if(!(k in TUNES)){TUNES[k]=name;addTune(k,name)}
+ $("bubble").textContent="Вивчив: "+Object.values(tunes)[0]}
 $("wake").append(new Option("Словами з вкладки «Говорити»","text"));
 // tabs
 const tabs=[...document.querySelectorAll(".tab")],bar=document.querySelector(".tabs");

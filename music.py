@@ -401,6 +401,16 @@ def band(tune, clock, where, speed, seconds):
     return np.clip(y / top, -1.3, 1.3)
 
 
+def alone(tune, speed=1):
+    """The band without the melody, to sing over it yourself."""
+    check(tune)
+    notes, hits = backing(tune)
+    if not notes and not hits:
+        raise RuntimeError("Тут сама мелодія, мінуса нема")
+    end = max([e for _, e, *_ in notes] + [t for t, _ in hits]) / speed
+    return (band(tune, [(0, 0)], [0], speed, end + .4) * 22000).astype(np.int16)
+
+
 def sweep(seconds=12):
     """Up and down through the range, to find by ear where on the case the beeper sounds best."""
     x = np.arange(int(seconds * RATE)) / RATE
