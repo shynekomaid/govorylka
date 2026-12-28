@@ -263,25 +263,29 @@ def tones(notes, unit, hits):
     return out
 
 
-def play(tune, speed=1, drums="intro"):
-    """drums: "intro", "all" or "none" -> 16-bit mono sound at RATE"""
+def arrange_tones(tune, speed=1, drums="intro"):
+    """drums: "intro", "all" or "none" -> [(hz, seconds)]"""
     check(tune)
     if tune in TUNES:
         bpm, _, text = TUNES[tune]
         intro = parse(INTRO.get(tune, "")) if drums != "none" else []
         notes = intro + parse(text)
         hits = drum_hits(tune, sum(n for _, n in intro), sum(n for _, n in notes)) if drums == "all" else []
-        line = tones(notes, 15 / bpm / speed, hits)
-    else:
-        part, notes, t = midi_part(tune), [], None
-        for i, (a, b, n) in enumerate(part):
-            after = part[i + 1][0] if i + 1 < len(part) else b
-            if t is not None and a > t:
-                notes.append(([], a - t))
-            b = min(b, after) if after > a else a                   # one voice: the next note cuts this one
-            if b > a:
-                notes.append(([n], b - a)); t = b
-        line = tones(notes, 1 / speed, [])
+        return tones(notes, 15 / bpm / speed, hits)
+    part, notes, t = midi_part(tune), [], None
+    for i, (a, b, n) in enumerate(part):
+        after = part[i + 1][0] if i + 1 < len(part) else b
+        if t is not None and a > t:
+            notes.append(([], a - t))
+        b = min(b, after) if after > a else a                   # one voice: the next note cuts this one
+        if b > a:
+            notes.append(([n], b - a)); t = b
+    return tones(notes, 1 / speed, [])
+
+
+def play(tune, speed=1, drums="intro"):
+    """-> 16-bit mono sound at RATE"""
+    line = arrange_tones(tune, speed, drums)
     # square wave with softened edges (polyBLEP), so high notes do not ring falsely at 16 kHz
     edges = np.round(np.cumsum([0] + [d for _, d in line]) * RATE).astype(int)
     f = np.repeat([float(h) for h, _ in line], np.diff(edges))

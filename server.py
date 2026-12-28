@@ -16,6 +16,8 @@ TOKEN = secrets.token_urlsafe(24)
 VOICES = {"lada": 0, "mykyta": 1, "tetiana": 2}
 MODEL = HERE / "piper/voice/uk.onnx"
 RATE, OUT_RATE = 16000, 33144
+OUTS = ("beeper", "driver", "headphones")
+DEVICE = os.environ.get("BEEP_DEVICE", "/dev/input/by-path/platform-pcspkr-event-spkr")
 
 try:
     from piper_tts import PiperVoice, SynthesisConfig
@@ -27,6 +29,13 @@ except ImportError:
 @functools.lru_cache(maxsize=4)
 def concert(tune, speed, drums):
     return music.play(tune, speed, drums).tobytes()
+
+
+def check_driver():
+    if not os.path.exists(DEVICE):
+        raise RuntimeError("Нема драйвера пищика. Спробуй: sudo modprobe pcspkr")
+    if not os.access(DEVICE, os.W_OK):
+        raise RuntimeError(f"Драйвер не пускає. До перезавантаження допоможе: sudo setfacl -m u:$USER:rw {DEVICE}")
 
 
 def mouth(data):
@@ -96,6 +105,10 @@ class Talker:
             raise RuntimeError("Пищик не пускає. Запусти ./setup.sh ще раз" if "ports" in err else err or "beeper впав")
 
     @staticmethod
+    def script(name, *args, **kw):
+        return subprocess.Popen([sys.executable, str(HERE / name), *args], **kw)
+
+    @staticmethod
     def feed(p, data):
         try:
             p.stdin.write(data)
@@ -115,6 +128,8 @@ class Talker:
         self.procs, self.what = [], None
 
     def say(self, text, who, speed, gain, out, tune=None):
+        if out == "driver":
+            raise RuntimeError("Звичайний біп слів не вміє, лише ноти. Увімкни смарт")
         text = speakable(text)
         if not text.strip(" .,!?:;'—-"):
             raise RuntimeError("Він мовчить, бо казати нічого")
@@ -124,25 +139,38 @@ class Talker:
         if not music:
             raise RuntimeError("Для музики потрібен повний ./setup.sh")
         music.check(tune)
-        return self.perform(lambda: concert(tune, speed, drums), music.names()[tune], gain, out)
+        if out == "driver":
+            check_driver()
+        return self.perform(lambda: concert(tune, speed, drums), music.names()[tune], gain, out,
+                            lambda: music.arrange_tones(tune, speed, drums))
 
-    def perform(self, make, said, gain, out):
+    def perform(self, make, said, gain, out, make_tones=None):
         with self.lock:
             self.kill()
             self.job += 1
             job = self.job
         data = make()
+        line = make_tones() if out == "driver" else None
         with self.lock:
             if job != self.job:             # stopped or replaced while thinking
                 return {"mouth": [], "said": ""}
             self.kill()
-            self.play("say", data, gain, out)
+            if line:
+                self.procs, self.what = [self.script("beep.py", stdin=subprocess.PIPE)], "say"
+                self.feed(self.procs[0], "".join(f"{hz:.1f} {s:.5f}\n" for hz, s in line).encode())
+            else:
+                self.play("say", data, gain, out)
         return {"mouth": mouth(data), "said": said}
 
-    def live(self, gain):
+    def live(self, gain, out):
+        if out == "driver":
+            check_driver()
         with self.lock:
             self.kill()
             self.job += 1
+            if out == "driver":                                     # plain beeps can only hum along
+                self.procs, self.what = [self.script("ear.py", "--follow", "--voices", "1", stdout=subprocess.DEVNULL)], "live"
+                return
             source = subprocess.Popen(["parec", "-d", "@DEFAULT_MONITOR@", "--format=s16le", f"--rate={RATE}",
                                        "--channels=1", "--latency-msec=40"], stdout=subprocess.PIPE)
             self.play("live", source, gain, "beeper", live=True)      # never into headphones: it would echo
@@ -199,7 +227,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             q = json.loads(self.rfile.read(size) or b"{}")
             gain = clamp(q.get("gain"), .5, 16, 4)
-            out = "headphones" if q.get("out") == "headphones" else "beeper"
+            out = q.get("out") if q.get("out") in OUTS else "beeper"
             if self.path == "/music":
                 return self.reply(200, talker.concert(str(q.get("tune")), clamp(q.get("speed"), .5, 2, 1),
                                                       q.get("drums") if q.get("drums") in ("all", "none") else "intro", gain, out))
@@ -208,7 +236,7 @@ class Handler(BaseHTTPRequestHandler):
                                                   clamp(q.get("speed"), .5, 2, 1), gain, out,
                                                   q.get("tune") if music and q.get("tune") in music.names() else None))
             if self.path == "/live":
-                talker.live(gain)
+                talker.live(gain, out)
             elif self.path == "/stop":
                 talker.stop()
             else:

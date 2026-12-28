@@ -37,6 +37,9 @@ textarea{width:100%;min-height:128px;resize:vertical;padding:14px;border:2px sol
 .row{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
 button{font:inherit;color:var(--silk);background:var(--pcb2);border:2px solid var(--trace);border-radius:6px;padding:9px 14px;cursor:pointer}
 button:hover{border-color:var(--gold)}
+button:disabled,select:disabled,input:disabled{opacity:.4;cursor:not-allowed}
+button:disabled:hover{border-color:var(--trace)}
+#bare{margin:16px 0 0;color:var(--gold)}
 button:active{transform:translateY(1px)}
 #say{background:var(--gold);border-color:var(--gold);color:var(--ink);font-weight:700;font-size:18px;padding:11px 24px}
 #sing{border-color:var(--gold);color:var(--gold);font-weight:700;font-size:18px}
@@ -90,10 +93,11 @@ h2{font-size:16px;margin:26px 0 0;color:var(--dim);font-weight:400}
   <div class="knobs">
     <label>Хто говорить<select id="voice"><option value="tetiana">Тетяна</option><option value="mykyta">Микита</option><option value="lada">Лада</option><option value="robot">Праска (робот)</option></select></label>
     <label>Мелодія для співу<select id="tune"></select></label>
-    <label>Куди<select id="out"><option value="beeper">У пищик</option><option value="headphones">У навушники, щоб не будити</option></select></label>
+    <label>Чим грати<select id="out"><option value="beeper">Пищик, смарт: трюк з мамкою</option><option value="driver">Пищик, звичайний біп</option><option value="headphones">Навушники, щоб не будити</option></select></label>
     <label>Швидкість<output id="speedv"></output><input id="speed" type="range" min=".5" max="1.8" step=".1" value="1"></label>
     <label>Нахабність<output id="gainv"></output><input id="gain" type="range" min="1" max="16" step="1" value="4"></label>
   </div>
+  <p id="bare" hidden>Звичайний біп грає лише ноти: концерт і підспівування. Щоб говорив, вибери смарт.</p>
   <div id="concert" hidden>
     <h2>Концерт <select id="drums" aria-label="Барабани"><option value="intro">барабани на вступі</option><option value="all">барабани весь час</option><option value="none">без барабанів</option></select></h2>
     <div class="row" id="tunes"></div>
@@ -140,7 +144,7 @@ async function stop(){run++;quiet();$("bubble").textContent="Образився"
 async function live(){
  if(mode==="live")return stop();
  const me=++run;clearInterval(timer);
- try{await call("/live",{gain:$("gain").value});if(me!==run)return;mode="live";show("talk live","Підслуховує і повторює");
+ try{await call("/live",{gain:$("gain").value,out:$("out").value});if(me!==run)return;mode="live";show("talk live",$("out").value==="driver"?"Підслуховує і підспівує нотами":"Підслуховує і повторює");
   timer=setInterval(()=>open(Math.random()*.8),90)}catch(e){if(me===run)fail(e)}}
 setInterval(async()=>{if(mode!=="live")return;try{const s=await(await fetch("/state")).json();if(mode==="live"&&s.busy!=="live"){quiet();$("bubble").textContent="Замовк"}}catch(e){fail(e)}},2000);
 $("say").onclick=()=>say();$("sing").onclick=()=>say($("tune").value);$("stop").onclick=stop;$("live").onclick=live;
@@ -151,9 +155,9 @@ for(const[k,name]of Object.entries(TUNES)){
  const b=document.createElement("button");b.textContent="♫ "+name;b.onclick=()=>play(k);$("tunes").append(b)}
 $("concert").hidden=!Object.keys(TUNES).length;
 const GAIN=g=>g<3?"ввічливий":g<7?"нормальний":g<12?"базарний":"сусіди плачуть";
-const knobs=()=>{$("speedv").textContent=(+$("speed").value).toFixed(1)+"×";$("gainv").textContent=GAIN(+$("gain").value)};
-$("speed").oninput=$("gain").oninput=knobs;knobs();
-addEventListener("keydown",e=>{if(e.key==="Enter"&&(e.ctrlKey||e.metaKey)){e.preventDefault();say()}if(e.key==="Escape")stop()});
+const knobs=()=>{const bare=$("out").value==="driver";for(const id of["say","sing","random","voice","tune","gain"])$(id).disabled=bare;for(const b of $("phrases").children)b.disabled=bare;$("bare").hidden=!bare;$("speedv").textContent=(+$("speed").value).toFixed(1)+"×";$("gainv").textContent=GAIN(+$("gain").value)};
+$("speed").oninput=$("gain").oninput=$("out").onchange=knobs;knobs();
+addEventListener("keydown",e=>{if(e.key==="Enter"&&(e.ctrlKey||e.metaKey)){e.preventDefault();if(!$("say").disabled)say()}if(e.key==="Escape")stop()});
 addEventListener("pointermove",e=>{if(app.className==="think")return;const r=$("head").getBoundingClientRect(),x=e.clientX-r.x-r.width/2,y=e.clientY-r.y-r.height/3,d=Math.hypot(x,y)||1,k=Math.min(9,d/20);
  $("pupils").style.transform=`translate(${x/d*k}px,${y/d*k}px)`});
 </script>
