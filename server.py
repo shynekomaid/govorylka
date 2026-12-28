@@ -36,6 +36,18 @@ def concert(tune, speed, drums):
 KNOB = [(.08, 0), (.16, 0), (.3, 0), (.55, 0), (1, 0), (1, 1.5), (1, 3), (1, 5), (1, 9), (1, 20)]
 
 
+# how the beeper program shapes the sound: name -> (lowest, highest, usual); the order is the one it reads
+SHAPE = {"low": (60, 1500, 300), "high": (1500, 7800, 6000), "mid": (-12, 15, 5), "bass": (0, 1, 0),
+         "even": (0, 1, 1), "quiet": (.001, .2, .012), "stock": (30, 500, 150)}
+
+
+@functools.lru_cache(maxsize=1)
+def adjustable(stamp):
+    """Can this build of the beeper program be adjusted while it plays?"""
+    out = subprocess.run([str(HERE / "beeper"), "--features"], capture_output=True, text=True).stdout
+    return "control" in out
+
+
 def check_driver():
     if not os.path.exists(DEVICE):
         raise RuntimeError("Нема драйвера пищика. Спробуй: sudo modprobe pcspkr")
@@ -123,6 +135,7 @@ class Talker:
     def __init__(self):
         self.lock, self.voice_lock = threading.Lock(), threading.Lock()
         self.procs, self.what, self.job, self.voice = [], None, 0, None
+        self.control, self.top, self.shape = None, 10, {}
         self.keys, self.keys_out, self.seq, self.alarm, self.ringing = None, None, 0, None, False
 
     def wav16k(self, text, who, speed, tune=None, band=False):
@@ -161,21 +174,42 @@ class Talker:
         mix = np.pad(x, (0, len(behind) - len(x))) * .75 + behind * .22
         return (mix / np.abs(mix).max() * 30000).astype(np.int16).tobytes()
 
-    def play(self, what, source, gain, out, live=False, stock=150):
+    def adjust(self, gain, shape=None):
+        """Turn the knobs of whatever is playing now."""
+        if shape is not None:
+            self.shape = {k: clamp(shape.get(k), *SHAPE[k]) for k in SHAPE}
+        if self.control is None:
+            return
+        volume, crush = KNOB[min(self.top, round(gain)) - 1]
+        try:
+            os.write(self.control, (" ".join(f"{x:.4f}" for x in (volume, crush, *self.shape.values())) + "\n").encode())
+        except OSError:                                             # full or already closed: the next one will do
+            pass
+
+    def play(self, what, source, gain, out, live=False, stock=150, shape=None):
         """source: bytes to say, a running process to repeat, or None to feed it by hand (live)."""
         cmd = [str(HERE / "beeper")] + (["--live"] if live else [])
         volume, crush = KNOB[round(gain) - 1]
-        env = os.environ | {"BEEPER_VOLUME": str(volume), "BEEPER_CRUSH": str(crush), "BEEPER_STOCK": str(stock)}
+        fds = ()
+        if adjustable((HERE / "beeper").stat().st_mtime):
+            far, self.control = os.pipe()
+            os.set_blocking(self.control, False)
+            fds = (far,)
+            self.adjust(gain, shape or {"stock": stock})
+        env = os.environ | {"BEEPER_CONTROL": str(fds[0] if fds else -1),"BEEPER_VOLUME": str(volume), "BEEPER_CRUSH": str(crush), "BEEPER_STOCK": str(stock)}
         piped = source.stdout if live and source else subprocess.PIPE
         procs = [source] if live and source else []
         if out == "beeper":
-            p = subprocess.Popen(cmd, stdin=piped, stderr=subprocess.PIPE, env=env)
+            p = subprocess.Popen(cmd, stdin=piped, stderr=subprocess.PIPE, env=env, pass_fds=fds)
         else:       # the same sound chain, but into headphones
-            p = subprocess.Popen(cmd + ["--dry", "/dev/stdout"], stdin=piped, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+            p = subprocess.Popen(cmd + ["--dry", "/dev/stdout"], stdin=piped, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env,
+                                 pass_fds=fds)
             procs.append(subprocess.Popen(["paplay", "--raw", "--volume=65536", f"--rate={OUT_RATE}", "--format=s16le", "--channels=1", f"--latency-msec={max(40, stock)}"],
                                           stdin=p.stdout))
             p.stdout.close()
         procs.append(p)
+        for fd in fds:
+            os.close(fd)
         self.procs, self.what = procs, what
         if live:
             if source:
@@ -213,6 +247,9 @@ class Talker:
             except subprocess.TimeoutExpired:
                 p.kill()
         self.procs, self.what = [], None
+        if self.control is not None:
+            os.close(self.control)
+        self.control, self.top = None, 10
 
     def say(self, text, who, speed, gain, out, tune=None, band=False):
         if out == "driver":
@@ -236,7 +273,7 @@ class Talker:
             raise RuntimeError("Для картинок потрібен повний ./setup.sh")
         if out == "driver":
             raise RuntimeError("Картинку передає лише смарт")
-        return self.perform(lambda: sstv.encode(rgb).tobytes(), "", min(gain, 5), out)     # louder spoils the colours
+        return self.perform(lambda: sstv.encode(rgb).tobytes(), "", min(gain, 5), out, top=5)     # louder spoils the colours
 
     def sweep(self, gain, out):
         if out == "driver" or not music:
@@ -248,7 +285,7 @@ class Talker:
             if seq < self.seq and self.seq - seq < 1000:            # a late message: the hand has moved on
                 return
             self.seq = seq
-            if not self.keys or not self.keys.alive or self.keys_out != (out, gain):
+            if not self.keys or not self.keys.alive or self.keys_out != out:
                 if not notes:
                     return
                 self.kill()
@@ -259,7 +296,7 @@ class Talker:
                 else:
                     self.play("keys", None, gain, out, live=True, stock=30)
                     self.keys = Keys(self.procs[-1].stdin)
-                self.keys_out = (out, gain)
+                self.keys_out = out
             self.keys.hold(notes, glide)
 
     def set_alarm(self, clock, what):
@@ -307,7 +344,7 @@ class Talker:
         finally:
             self.ringing = False
 
-    def perform(self, make, said, gain, out, make_tones=None):
+    def perform(self, make, said, gain, out, make_tones=None, top=10):
         with self.lock:
             self.kill()
             self.job += 1
@@ -323,20 +360,22 @@ class Talker:
                 self.feed(self.procs[0], "".join(f"{hz:.1f} {s:.5f}\n" for hz, s in line).encode())
             else:
                 self.play("say", data, gain, out)
+                self.top = top
         return {"mouth": mouth(data), "said": said}
 
-    def live(self, gain, out):
+    def live(self, gain, out, shape, voices, drums):
         if out == "driver":
             check_driver()
         with self.lock:
             self.kill()
             self.job += 1
             if out == "driver":                                     # plain beeps can only hum along
-                self.procs, self.what = [self.script("ear.py", "--follow", "--voices", "1", stdout=subprocess.DEVNULL)], "live"
+                self.procs, self.what = [self.script("ear.py", "--follow", "--voices", str(voices),
+                                                     *([] if drums else ["--no-drums"]), stdout=subprocess.DEVNULL)], "live"
                 return
             source = subprocess.Popen(["parec", "-d", "@DEFAULT_MONITOR@", "--format=s16le", f"--rate={RATE}",
                                        "--channels=1", "--latency-msec=40"], stdout=subprocess.PIPE)
-            self.play("live", source, gain, "beeper", live=True)      # never into headphones: it would echo
+            self.play("live", source, gain, "beeper", live=True, shape=shape)      # never into headphones: it would echo
 
     def stop(self):
         self.ringing = False
@@ -383,7 +422,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, page.encode(), "text/html")
         if self.path == "/state":
             a = talker.alarm
-            return self.reply(200, {"busy": talker.state(), "ringing": talker.ringing,
+            return self.reply(200, {"busy": talker.state(), "adjustable": adjustable((HERE / "beeper").stat().st_mtime), "ringing": talker.ringing,
                                     "alarm": a and a["at"].strftime("%H:%M")})
         self.reply(404, {"error": "not found"})
 
@@ -414,7 +453,10 @@ class Handler(BaseHTTPRequestHandler):
                 tune = q.get("tune") if music and q.get("tune") in music.names() else "anthem"
                 talker.set_alarm(q.get("at"), {"tune": tune, "text": str(q.get("text") or "")[:1000], "voice": q.get("voice")})
             elif self.path == "/live":
-                talker.live(gain, out)
+                talker.live(gain, out, q.get("shape") or {}, round(clamp(q.get("voices"), 1, 3, 1)), bool(q.get("drums", True)))
+            elif self.path == "/adjust":
+                with talker.lock:
+                    talker.adjust(gain, q.get("shape") if talker.what == "live" and q.get("shape") else None)
             elif self.path == "/stop":
                 talker.stop()
             else:

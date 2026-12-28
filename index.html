@@ -8,6 +8,7 @@
 <style>
 :root{--pcb:#0c4a35;--pcb2:#0a3d2c;--trace:#17694c;--silk:#eef5ea;--gold:#e2b84a;--ink:#141614;--red:#e5533d;--dim:#a9cbbb}
 *{box-sizing:border-box}
+[hidden]{display:none!important}
 body{margin:0;min-height:100vh;color:var(--silk);font:16px/1.45 ui-monospace,"JetBrains Mono","DejaVu Sans Mono",monospace;
  background:var(--pcb);background-image:
  linear-gradient(90deg,transparent 47px,var(--pcb2) 47px 49px,transparent 49px),linear-gradient(transparent 47px,var(--pcb2) 47px 49px,transparent 49px);background-size:96px 96px}
@@ -43,6 +44,9 @@ button{font:inherit;color:var(--silk);background:var(--pcb2);border:2px solid va
 button:hover{border-color:var(--gold)}
 button:disabled,select:disabled,input:disabled{opacity:.4;cursor:not-allowed}
 button:disabled:hover{border-color:var(--trace)}
+.warn{color:var(--gold)}
+#sliders small{display:block;color:var(--dim)}
+#presets button[aria-pressed=true]{background:var(--gold);border-color:var(--gold);color:var(--ink);font-weight:700}
 #bare{margin:0;color:var(--gold)}
 button:active{transform:translateY(1px)}
 #say,.main{background:var(--gold);border-color:var(--gold);color:var(--ink);font-weight:700;font-size:18px;padding:11px 24px}
@@ -56,7 +60,7 @@ input[type=range]{width:100%;accent-color:var(--gold);margin:8px 0 0}
 select{width:100%;font:inherit;color:var(--silk);background:var(--ink);border:2px solid var(--trace);border-radius:6px;padding:7px;margin-top:4px}
 h2{font-size:16px;margin:26px 0 0;color:var(--dim);font-weight:400}
 .tabs{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:18px;border-bottom:2px solid var(--gold)}
-.tabs button{border:0;border-radius:6px 6px 0 0;background:none;color:var(--dim);padding:9px 13px}
+.tabs button{border:0;border-radius:6px 6px 0 0;background:none;color:var(--dim);padding:9px 10px;font-size:15px}
 .tabs button[aria-selected=true]{background:var(--gold);color:var(--ink);font-weight:700}
 .note{color:var(--dim);font-size:14px}
 ol.note{padding-left:20px}
@@ -119,7 +123,6 @@ input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
       <button id="say" class="voice" title="Ctrl+Enter">Сказати</button>
       <button id="sing" class="voice">♪ Заспівати</button>
       <button id="random" class="voice">Ляпнути дурницю</button>
-      <button id="live">Повторювати за компом</button>
     </div>
     <div class="knobs">
       <label>Хто говорить<select id="voice" class="voice"><option value="tetiana">Тетяна</option><option value="mykyta">Микита</option><option value="lada">Лада</option><option value="robot">Праска (робот)</option></select></label>
@@ -128,6 +131,21 @@ input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
     </div>
     <h2>Готові заяви</h2>
     <div class="row" id="phrases"></div>
+  </div>
+
+  <div class="tab" data-name="Повтор" id="echo">
+    <p class="lead">Пищик повторює все, що грає комп. Повзунки діють одразу, крути на слух.</p>
+    <div class="row"><button id="live" class="main">Повторювати за компом</button></div>
+    <p id="old" class="warn" hidden>Повзунки запрацюють після ./setup.sh, він спитає пароль.</p>
+    <div id="smart">
+      <h2>Що граємо</h2>
+      <div class="row" id="presets"></div>
+      <div class="knobs" id="sliders"></div>
+    </div>
+    <div id="hum" class="knobs">
+      <label>Скільки нот<select id="voices"><option value="1">одна, чисто</option><option value="2">дві</option><option value="3">три, жирно</option></select></label>
+      <label>Барабани<select id="humdrums"><option value="1">стукати</option><option value="">без них</option></select></label>
+    </div>
   </div>
 
   <div class="tab" data-name="Концерт">
@@ -187,7 +205,7 @@ const pick=a=>a[Math.random()*a.length|0];
 let run=0,timer,mode=null;
 const show=(cls,msg)=>{app.className=cls;if(msg!==undefined)$("bubble").textContent=msg};
 const open=v=>{mouth.setAttribute("ry",7+v*30);mouth.setAttribute("rx",22+v*8)};
-function quiet(){clearInterval(timer);mode=null;open(0);show("")}
+function quiet(){clearInterval(timer);mode=null;$("live").textContent="Повторювати за компом";open(0);show("")}
 async function call(path,body={}){
  const r=await fetch(path,{method:"POST",headers:{"X-Token":TOKEN,"Content-Type":"application/json"},body:JSON.stringify(body)});
  const j=await r.json();if(!r.ok)throw new Error(j.error);return j}
@@ -202,14 +220,43 @@ async function perform(path,wait,mark,body,during){
   timer=setInterval(()=>{const i=(performance.now()-t0)/40|0;i<r.mouth.length?open(r.mouth[i]*(path!=="/say"?.3+.7*Math.abs(Math.sin(i*.4)):1)):quiet()},40)
  }catch(e){if(me===run)fail(e)}}
 async function stop(){run++;quiet();$("bubble").textContent="Образився";try{await call("/stop")}catch(e){fail(e)}}
+// how the live sound is shaped: name, min, max, step, title, hint, how to show it
+const pc=v=>Math.round(v*100)+"%",SLIDERS=[
+ ["mid",-6,14,1,"Розбірливість","голос уперед, на багато стає різким",v=>(v>0?"+":"")+v+" дБ"],
+ ["bass",0,1,.05,"Бас-обман","пищик баса не має, але вухо повірить",v=>v?pc(v):"нема"],
+ ["low",80,1200,20,"Зріз низу","менше бубніння і деренчання",v=>v+" Гц"],
+ ["high",1800,7600,100,"Зріз верху","менше шипіння і свисту",v=>v+" Гц"],
+ ["even",0,1,.05,"Вирівнювання","тихе стає гучним, але зникає динаміка",pc],
+ ["quiet",.002,.12,.002,"Не чіпати тихе","щоб у паузах не ліз шум",v=>v<.01?"ловить усе":v<.04?"помірно":"лише гучне"],
+ ["stock",40,400,10,"Затримка","менше: губи збігаються, більше: без затинань",v=>v+" мс"]];
+const PRESETS={
+ "Подкаст":{mid:9,bass:0,low:380,high:4800,even:1,quiet:.03,stock:150},
+ "Музика":{mid:2,bass:.55,low:200,high:7400,even:.45,quiet:.008,stock:200},
+ "Кіно й відео":{mid:6,bass:.3,low:260,high:6500,even:.85,quiet:.012,stock:70},
+ "Рація":{mid:12,bass:0,low:700,high:3000,even:1,quiet:.05,stock:150},
+ "Звичайний":{mid:5,bass:0,low:300,high:6000,even:1,quiet:.012,stock:150}};
+let shape={...PRESETS["Звичайний"]};try{const old=JSON.parse(localStorage.shape);for(const k in shape)if(isFinite(old[k]))shape[k]=+old[k]}catch{}
+for(const[k,min,max,step,title,hint]of SLIDERS){const l=document.createElement("label");
+ l.innerHTML=`${title}<output></output><input type="range" min="${min}" max="${max}" step="${step}"><small>${hint}</small>`;
+ l.dataset.k=k;l.querySelector("input").oninput=e=>{shape[k]=+e.target.value;shaped()};$("sliders").append(l)}
+for(const n in PRESETS){const b=document.createElement("button");b.textContent=n;b.onclick=()=>{shape={...PRESETS[n]};shaped()};$("presets").append(b)}
+let adjusting;
+function adjust(){clearTimeout(adjusting);adjusting=setTimeout(()=>call("/adjust",{gain:$("gain").value,shape}).catch(fail),40)}
+function shaped(quietly){
+ SLIDERS.forEach(([k,,,,,,f],i)=>{const l=$("sliders").children[i];l.querySelector("input").value=shape[k];l.querySelector("output").textContent=f(shape[k])});
+ for(const b of $("presets").children){const p=PRESETS[b.textContent];b.setAttribute("aria-pressed",Object.keys(p).every(k=>Math.abs(p[k]-shape[k])<1e-6))}
+ localStorage.shape=JSON.stringify(shape);if(!quietly)adjust()}
 async function live(){
  if(mode==="live")return stop();
  const me=++run;clearInterval(timer);
- try{await call("/live",{gain:$("gain").value,out:$("out").value});if(me!==run)return;mode="live";show("talk live",$("out").value==="driver"?"Підслуховує і підспівує нотами":"Підслуховує і повторює");
+ try{await call("/live",{gain:$("gain").value,out:$("out").value,shape,voices:$("voices").value,drums:!!$("humdrums").value});if(me!==run)return;mode="live";$("live").textContent="Досить повторювати";show("talk live",$("out").value==="driver"?"Підслуховує і підспівує нотами":"Підслуховує і повторює");
   timer=setInterval(()=>open(Math.random()*.8),90)}catch(e){if(me===run)fail(e)}}
+const again=()=>{if(mode==="live"){mode=null;live()}};
+$("voices").onchange=$("humdrums").onchange=again;shaped(true);
 let rang=false;
 setInterval(async()=>{try{const s=await(await fetch("/state")).json();
  $("armed").textContent=s.ringing?"ВСТАВАЙ":s.alarm?"Заведено на "+s.alarm:"";
+ $("old").hidden=s.adjustable||$("out").value==="driver";$("live").textContent=mode==="live"?"Досить повторювати":"Повторювати за компом";
  if(s.ringing){rang=true;if(app.className!=="talk"){run++;clearInterval(timer);show("talk","ВСТАВАЙ");timer=setInterval(()=>open(Math.random()),90)}}
  else if(rang){rang=false;quiet()}
  if(mode==="live"&&s.busy!=="live"){quiet();$("bubble").textContent="Замовк"}}catch(e){if(mode)fail(e)}},2000);
@@ -248,7 +295,7 @@ piano.onpointerdown=e=>{e.preventDefault();finger(e,true)};
 addEventListener("pointermove",e=>{if(("p"+e.pointerId)in touch&&e.buttons)finger(e,true)});
 for(const t of["pointerup","pointercancel"])addEventListener(t,e=>{if(("p"+e.pointerId)in touch){finger(e,false);delete touch["p"+e.pointerId]}if(held.delete("theremin")){$("theremin").classList.remove("on");press()}});
 const typing=()=>/^(TEXTAREA|SELECT)$/.test(document.activeElement.tagName)||/^(text|time)$/.test(document.activeElement.type);
-addEventListener("keydown",e=>{if(e.repeat||e.ctrlKey||e.metaKey||e.altKey||tabs[2].hidden||typing())return;const i=CODES.indexOf(e.code);
+addEventListener("keydown",e=>{if(e.repeat||e.ctrlKey||e.metaKey||e.altKey||piano.closest(".tab").hidden||typing())return;const i=CODES.indexOf(e.code);
  if(i>=0){e.preventDefault();held.set(e.code,note(i));key(i).classList.add("on");press()}
  if(e.code==="KeyZ")octave=Math.max(-1,octave-1);if(e.code==="KeyX")octave=Math.min(2,octave+1)});
 addEventListener("keyup",e=>{if(held.delete(e.code)){key(CODES.indexOf(e.code)).classList.remove("on");press()}});
@@ -276,9 +323,9 @@ const alarm=at=>call("/alarm",{at,tune:$("wake").value,text:$("wake").value==="t
 $("arm").onclick=()=>{if($("when").value)alarm($("when").value)};$("disarm").onclick=()=>alarm(null);
 openTab(0);
 const GAIN=g=>["шепоче","соромиться","ввічливий","спокійний","нормальний","бадьорий","базарний","нахабний","сусіди плачуть","ПРОКЛЯТТЯ"][g-1];
-const knobs=()=>{const bare=$("out").value==="driver";for(const b of document.querySelectorAll(".voice,#gain,#phrases button"))b.disabled=bare;$("bare").hidden=!bare;$("speedv").textContent=(+$("speed").value).toFixed(1)+"×";$("gainv").textContent=GAIN(+$("gain").value)};
+const knobs=()=>{const bare=$("out").value==="driver";for(const b of document.querySelectorAll(".voice,#gain,#phrases button"))b.disabled=bare;$("bare").hidden=!bare;$("smart").hidden=bare;$("hum").hidden=!bare;$("speedv").textContent=(+$("speed").value).toFixed(1)+"×";$("gainv").textContent=GAIN(+$("gain").value)};
 $("speed").oninput=$("gain").oninput=$("out").onchange=knobs;knobs();
-$("gain").onchange=()=>{if(mode==="live"){mode=null;live()}};
+$("gain").addEventListener("input",adjust);$("out").addEventListener("change",again);
 addEventListener("keydown",e=>{if(e.key==="Enter"&&(e.ctrlKey||e.metaKey)){e.preventDefault();if(!tabs[0].hidden&&!$("say").disabled)say()}if(e.key==="Escape")stop()});
 addEventListener("pointermove",e=>{if(app.className==="think")return;const r=$("head").getBoundingClientRect(),x=e.clientX-r.x-r.width/2,y=e.clientY-r.y-r.height/3,d=Math.hypot(x,y)||1,k=Math.min(9,d/20);
  $("pupils").style.transform=`translate(${x/d*k}px,${y/d*k}px)`});

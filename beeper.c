@@ -6,6 +6,7 @@
  *             --gain N    loudness, default 4; more = louder but rougher, less = cleaner
  *             BEEPER_VOLUME=0.6 in the environment makes it softer (0..1)
  *             BEEPER_CRUSH=5 flattens the wave: much louder and dirtier (0 = off .. 20)
+ *             BEEPER_CONTROL=FD turns all of it while it plays, see read_control()
  *             BEEPER_STOCK=30 keeps 30 ms in stock instead of 150: quicker answer for a piano
  *             --dry FILE  no hardware, no root: writes what the beeper would get
  *
@@ -73,18 +74,59 @@ static biquad design(char kind, double hz, double q, double db) {   /* h, l = pa
     return (biquad){b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0, 0, 0, 0, 0};
 }
 
+/* Everything that can be turned while it plays, see read_control(). */
+static struct { double volume, crush, low, high, mid, bass, even, quiet, stock; } set =
+    {1, 0, 300, 6000, 5, 0, 1, 0.012, 150};
+static double drive = 4;
+static biquad hp, lp, mid, sub, over1, over2;
+
+static double limit(double x, double a, double b) { return x > a ? (x < b ? x : b) : a; }   /* also turns NaN into a */
+static void retune(void) {         /* new coefficients, old memory: no click */
+    biquad n[] = {design('h', set.low, .7, 0), design('l', set.high, .7, 0), design('p', 2200, .8, set.mid),
+                  design('l', 220, .7, 0), design('h', 330, .7, 0), design('l', 1100, .7, 0)};
+    biquad *f[] = {&hp, &lp, &mid, &sub, &over1, &over2};
+    for (int i = 0; i < 6; i++) {
+        n[i].x1 = f[i]->x1; n[i].x2 = f[i]->x2; n[i].y1 = f[i]->y1; n[i].y2 = f[i]->y2;
+        *f[i] = n[i];
+    }
+}
+
+/* BEEPER_CONTROL = number of an open pipe. One line sets everything:
+ * volume 0..1, crush 0..20, low cut Hz, high cut Hz, speech boost dB, bass trick 0..1,
+ * evening out 0..1, what counts as silence 0..0.2, stock ms */
+static void read_control(int fd) {
+    static char line[256]; static size_t used;
+    ssize_t n = read(fd, line + used, sizeof line - 1 - used);
+    if (n <= 0) return;
+    used += n; line[used] = 0;
+    char *end = strrchr(line, '\n');
+    if (!end) { if (used == sizeof line - 1) used = 0; return; }
+    *end = 0;
+    char *last = strrchr(line, '\n'); last = last ? last + 1 : line;      /* only the newest matters */
+    double v[9];
+    if (sscanf(last, "%lf %lf %lf %lf %lf %lf %lf %lf %lf", v, v + 1, v + 2, v + 3, v + 4, v + 5, v + 6, v + 7, v + 8) == 9) {
+        set.volume = limit(v[0], 0, 1); set.crush = limit(v[1], 0, 20);
+        set.low = limit(v[2], 60, 1500); set.high = limit(v[3], 1500, 7800);
+        set.mid = limit(v[4], -12, 15); set.bass = limit(v[5], 0, 1);
+        set.even = limit(v[6], 0, 1); set.quiet = limit(v[7], 0.001, 0.2); set.stock = limit(v[8], 20, 500);
+        retune();
+    }
+    used -= end + 1 - line; memmove(line, end + 1, used);
+}
+
 /* Cut what the piezo cannot play, lift the speech range, even out the loudness, and
  * keep peaks down with a look-ahead limiter: loud without the rasp of clipping. */
 #define AHEAD 48                   /* 3 ms */
-static double drive = 4;
-static double volume = 1, crush = 0;
 static double shape(double x) {
-    static biquad hp, lp, mid; static int ready, at;
+    static int at;
     static double env, gain = 1, line[AHEAD];
-    if (!ready) { ready = 1; hp = design('h', 300, .7, 0); lp = design('l', 6000, .7, 0); mid = design('p', 2200, .8, 5); }
-    double y = run(&mid, run(&lp, run(&hp, x))), a = fabs(y);
+    double y = run(&mid, run(&lp, run(&hp, x)));
+    /* the ear hears a bass note from its overtones alone, so give it only those */
+    double b = run(&sub, x);
+    if (set.bass > 0) y += set.bass * 3 * run(&over2, run(&over1, fabs(b) + (b > 0 ? b : 0)));
+    double a = fabs(y);
     env += (a - env) * (a > env ? 0.004 : 0.00008);        /* loudness over about a second */
-    y *= drive * 0.35 / (env > 0.012 ? env : 0.012);       /* the floor keeps hiss in pauses down */
+    y *= drive * 3.5 * pow((env > set.quiet ? env : set.quiet) / 0.1, -set.even);
     double out = line[at];
     line[at] = y; at = (at + 1) % AHEAD;
     double peak = fabs(out);
@@ -93,13 +135,14 @@ static double shape(double x) {
     gain += (want - gain) * (want < gain ? 0.12 : 0.002);
     out *= gain;
     out = out > 1 ? 1 : out < -1 ? -1 : out;
-    if (crush > 0) out = tanh(crush * out) / tanh(crush);  /* towards a square wave: the loudest there is */
-    return out * volume;
+    if (set.crush > 0) out = tanh(set.crush * out) / tanh(set.crush);  /* towards a square wave: the loudest there is */
+    return out * set.volume;
 }
 
 int main(int argc, char **argv) {
     FILE *dry = NULL;
     int live = 0;
+    if (argc == 2 && !strcmp(argv[1], "--features")) { puts("control"); return 0; }
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--live")) live = 1;
         else if (!strcmp(argv[i], "--gain") && i + 1 < argc && (drive = atof(argv[i + 1])) > 0) i++;
@@ -119,9 +162,14 @@ int main(int argc, char **argv) {
         struct __user_cap_data_struct none[2] = {{0}};
         if (syscall(SYS_capset, &h, none)) { perror("dropping capabilities"); return 1; }
     }
-    const char *vol = getenv("BEEPER_VOLUME");
-    if (vol && atof(vol) > 0) volume = fmin(atof(vol), 1);
-    if ((vol = getenv("BEEPER_CRUSH")) && atof(vol) > 0) crush = fmin(atof(vol), 20);
+    const char *v;
+    if ((v = getenv("BEEPER_VOLUME"))) set.volume = limit(atof(v), 0, 1);
+    if ((v = getenv("BEEPER_CRUSH"))) set.crush = limit(atof(v), 0, 20);
+    if ((v = getenv("BEEPER_STOCK"))) set.stock = limit(atof(v), 20, 500);
+    int control = (v = getenv("BEEPER_CONTROL")) ? atoi(v) : -1;
+    if (control > 2) fcntl(control, F_SETFL, fcntl(control, F_GETFL) | O_NONBLOCK);
+    retune();
+    if (control > 2) read_control(control);
     struct sigaction sa = {.sa_handler = on_signal};
     sigaction(SIGINT, &sa, NULL); sigaction(SIGTERM, &sa, NULL); sigaction(SIGHUP, &sa, NULL);
     fcntl(0, F_SETFL, fcntl(0, F_GETFL) | O_NONBLOCK);
@@ -135,22 +183,22 @@ int main(int argc, char **argv) {
     }
 
     const double period = TOP / PIT, step = RATE * period;
-    const char *ms = getenv("BEEPER_STOCK");
-    const double stock = RATE * (ms && atof(ms) >= 10 ? fmin(atof(ms), 500) / 1000 : 0.15);
     uint64_t tail = 0, played = 0, late = 0, gaps = 0;
     double pos = 0, a = 0, b = 0, e1 = 0, e2 = 0, next, speed = 1;
     int filling = 0;
     /* start with a little in stock, so a live source does not stutter */
-    while (!stop && !eof && head < stock) {
+    while (!stop && !eof && head < RATE * set.stock / 1000) {
         struct pollfd p = {0, POLLIN, 0}; poll(&p, 1, 100); fill(tail);
     }
     next = now();
     while (!stop) {
         if ((played & 31) == 0) {
             fill(tail);
+            if (control > 2 && (played & 255) == 0) read_control(control);
             if (live) {
+                double stock = RATE * set.stock / 1000;
                 double have = head - tail;
-                if (have > RATE) tail = head - (uint64_t)stock;             /* far behind: jump */
+                if (have > stock + RATE * .6) tail = head - (uint64_t)stock;             /* far behind: jump */
                 double off = (have - stock) / stock;       /* two clocks never agree: follow the source */
                 speed += ((1 + 0.004 * (off > 1 ? 1 : off)) - speed) * 0.002;
                 if (filling && have >= stock) filling = 0;
