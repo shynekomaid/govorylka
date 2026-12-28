@@ -85,7 +85,65 @@ def cricket(rng):
     return np.concatenate([chirp, rest(.45)] * 6)
 
 
-EFFECTS = {"siren": ("Сирена", siren), "laser": ("Лазер", laser), "droid": ("Балакучий дроїд", droid), "ufo": ("НЛО", ufo),
+# Air-raid alerts, made here to resemble the real ones; no recordings. A string is something to say.
+def wail(low, high, up, down, times, square=.8):
+    """A motor siren: gains speed quickly, then slower and slower, and runs down the same way."""
+    ramp = lambda s, k: (1 - np.exp(-k * np.arange(int(s * RATE)) / RATE / s)) / (1 - np.exp(-k))
+    turn = np.concatenate([p for _ in range(times) for p in (ramp(up, 3.5), 1 - ramp(down, 1.5))])
+    return fade(wave(low + (high - low) * turn, square) * (.25 + .75 * turn), .3, .6)
+
+
+def struck(partials, decay, seconds):
+    x = np.arange(int(seconds * RATE)) / RATE
+    return fade(sum(a * np.sin(2 * np.pi * f * x) * np.exp(-x * decay * (f / partials[0][0]) ** .6) for f, a in partials), .001, .02)
+
+
+def motor(rng):
+    return [wail(130, 440, 3, 3, 3)]
+
+
+def electronic(rng):
+    return [wail(450, 1050, 1.6, 1.6, 5, .5)]
+
+
+def phone(rng):
+    return [wail(400, 900, 1.2, 1.2, 2, .5), "Увага! Повітряна тривога! Пройдіть в укриття!", wail(400, 900, 1.2, 1.2, 2, .5)]
+
+
+def car(rng):
+    yelp = fade(wave(line(*[(i * .18, 1400 if i % 2 else 650) for i in range(15)]), .6))
+    return [yelp, "Увага! Увага! Повітряна тривога! Просимо всіх пройти в укриття!", yelp]
+
+
+def rail(rng):
+    return [p for i in range(14) for p in (struck([(620, 1), (1710, .8), (3340, .5), (5480, .3)], 7, .42) * rng.uniform(.8, 1), rest(.03))]
+
+
+def bell(rng):
+    return [struck([(392, .5), (470, .8), (590, .5), (784, 1), (1180, .6), (1570, .4), (2100, .25)], 2.2, .62) for _ in range(14)]
+
+
+def clear(rng):
+    return [fade(wave(np.full(int(5 * RATE), 440.), .8), .5, 1), "Увага! Відбій повітряної тривоги!"]
+
+
+def drive_alert(rng):
+    return [wail(300, 900, 1, 1.4, 2), "Увага! Крушиал знову пише! Просимо всі файли пройти до бекапу!", wail(300, 900, 1, 1.4, 1)]
+
+
+def cat_alert(rng):
+    return [wail(500, 1100, .6, .9, 2), "Увага! Кіт на клавіатурі! Збережіть роботу й сховайте каву!"]
+
+
+def cat_clear(rng):
+    return [fade(wave(np.full(2 * RATE, 660.), .5), .2, .5), "Відбій. Кіт пішов їсти"]
+
+
+ALERTS = {"alert-motor": ("Сирена на стовпі", motor), "alert-electronic": ("Електронна сирена", electronic),
+          "alert-phone": ("Тривога в телефоні", phone), "alert-car": ("Машина з гучномовцем", car), "alert-rail": ("Рейка й молоток", rail),
+          "alert-bell": ("Дзвін на сполох", bell), "alert-clear": ("Відбій", clear), "alert-drive": ("Тривога: Крушиал пише", drive_alert),
+          "alert-cat": ("Тривога: кіт на клаві", cat_alert), "alert-cat-clear": ("Відбій: кіт пішов", cat_clear)}
+EFFECTS = ALERTS | {"siren": ("Сирена", siren), "laser": ("Лазер", laser), "droid": ("Балакучий дроїд", droid), "ufo": ("НЛО", ufo),
            "boom": ("Вибух", boom), "modem": ("Модем 1998", modem), "disk": ("Крушиал помирає", disk), "coin": ("Монетка", coin),
            "cricket": ("Цвіркун", cricket)}
 
@@ -94,8 +152,12 @@ def names():
     return {"fx:" + k: name for k, (name, _) in EFFECTS.items()}
 
 
-def play(tune):
+def play(tune, say):
+    """say: text -> 16-bit samples at RATE"""
     y = EFFECTS[tune.removeprefix("fx:")][1](np.random.default_rng())
+    if isinstance(y, list):
+        level = lambda p: p / (np.abs(p).max() or 1)
+        y = np.concatenate([q for p in y for q in ((level(np.frombuffer(say(p), np.int16).astype(float)), rest(.25)) if isinstance(p, str) else (p,))])
     return (y / np.abs(y).max() * 28000).astype(np.int16).tobytes()
 
 

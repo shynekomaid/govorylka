@@ -290,7 +290,9 @@ class Talker:
         if out == "driver" and (minus or tune.startswith(("song:", "fx:"))):
             raise RuntimeError("Звичайний біп такого не вміє, вибери смарт")
         if tune in effects.names():
-            return self.perform(lambda: effects.play(tune), effects.names()[tune], gain, out)
+            # an alert should amuse the room, not frighten the street
+            return self.perform(lambda: effects.play(tune, lambda text: self.wav16k(text.lower(), "mykyta" if tune == "fx:alert-car" else "tetiana", 1)),
+                                effects.names()[tune], gain, out, top=7 if tune.startswith("fx:alert") else 10)
         if tune.startswith("song:"):
             if tune not in songs.names():
                 raise RuntimeError("Нема такої пісні")
@@ -508,6 +510,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, {"tunes": music.add_midi(str(q.get("name")), base64.b64decode(str(q.get("data", ""))))})
             if self.path == "/compare":
                 return self.reply(200, talker.compare(int(clamp(q.get("band"), 0, 7, 0)), gain, out))
+            if self.path == "/forget":
+                tune = str(q.get("tune"))
+                if music and tune in songs.names():
+                    (songs.DIR / tune.removeprefix("song:")).unlink()
+                elif music and tune in music.midi_files():
+                    (music.MIDI_DIR / tune.split(":", 2)[2]).unlink()
+                else:
+                    raise RuntimeError("Нема такої пісні")
+                return self.reply(200, {"tunes": list(music.names() | songs.names() | effects.names())})
             if self.path == "/sweep":
                 return self.reply(200, talker.sweep(gain, out))
             if self.path == "/keys":
