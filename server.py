@@ -39,7 +39,10 @@ def concert(tune, speed, drums):
 
 
 # the "impudence" knob, 1..10: first real volume, then flattening the wave, which is louder than loud
-KNOB = [(.08, 0), (.16, 0), (.3, 0), (.55, 0), (1, 0), (1, 1.5), (1, 3), (1, 5), (1, 9), (1, 20)]
+# (volume, crush): every step is about 3 dB; up to 7 the sound is clean, from there it is pushed towards a square wave
+KNOB = [(.09, 0), (.14, 0), (.21, 0), (.31, 0), (.46, 0), (.68, 0), (1, 0), (1, 1.8), (1, 4), (1, 20)]
+CLEAN = 7
+NEW_GAIN = [1, 2, 4, 5, 7, 8, 8, 9, 9, 10]       # the scale before had other steps: what was saved keeps its loudness
 
 
 # how the beeper program shapes the sound: name -> (lowest, highest, usual); the order is the one it reads
@@ -169,16 +172,19 @@ class Talker:
         self.lock, self.voice_lock = threading.Lock(), threading.Lock()
         self.procs, self.what, self.job, self.voice = [], None, 0, None
         self.control, self.top, self.shape = None, 10, {}
-        self.stream, self.ear, self.judge, self.gain = None, None, None, 5
+        self.stream, self.ear, self.judge, self.gain = None, None, None, CLEAN
         self.eq = load_eq()
         self.lights = lights.Lights() if lights else None
         self.waiting = queue.Queue(3)
         self.notices = notices.Notices(self.hear)
-        self.settings = {"lights": False, "notices": False, "whole": False, "from": "22:00", "to": "09:00", "voice": "tetiana", "gain": 5, "out": "beeper"}
+        self.settings = {"lights": False, "notices": False, "whole": False, "from": "22:00", "to": "09:00", "voice": "tetiana", "gain": CLEAN, "scale": 1, "out": "beeper"}
         try:
             self.settings |= {k: v for k, v in json.loads((HERE / "settings.json").read_text()).items() if k in self.settings}
+            if self.settings["scale"] != 2:
+                self.settings["gain"] = NEW_GAIN[round(clamp(self.settings["gain"], 1, 10, 5)) - 1]
         except (OSError, ValueError, AttributeError):
             pass
+        self.settings["scale"] = 2
         self.apply()
         self.keys, self.keys_out, self.seq, self.alarm, self.ringing = None, None, 0, None, False
 
@@ -292,7 +298,7 @@ class Talker:
 
     def change(self, q):
         """New settings from the page; only the known ones."""
-        good = {"lights": bool, "notices": bool, "whole": bool, "from": clock, "to": clock, "gain": lambda g: clamp(g, 1, 10, 5),
+        good = {"lights": bool, "notices": bool, "whole": bool, "from": clock, "to": clock, "gain": lambda g: clamp(g, 1, 10, CLEAN),
                 "voice": lambda v: v if v in VOICES else "tetiana", "out": lambda o: o if o in ("fast", "headphones") else "beeper"}
         self.settings |= {k: f(q[k]) for k, f in good.items() if k in q}
         fresh = HERE / "settings.json.new"
@@ -382,7 +388,7 @@ class Talker:
         if tune in effects.names():
             # an alert should amuse the room, not frighten the street
             return self.perform(lambda: effects.play(tune, lambda text: self.wav16k(text.lower(), "tetiana" if tune in ("fx:alert-phone", "fx:alert-cat", "fx:alert-cat-clear") else "mykyta", 1)),
-                                effects.names()[tune], gain, out, top=7 if tune.startswith("fx:alert") else 10)
+                                effects.names()[tune], gain, out, top=8 if tune.startswith("fx:alert") else 10)
         if tune.startswith("song:"):
             if tune not in songs.names():
                 raise RuntimeError("Нема такої пісні")
@@ -401,14 +407,14 @@ class Talker:
             raise RuntimeError("Для картинок потрібен повний ./setup.sh")
         if out == "driver":
             raise RuntimeError("Картинку передає лише смарт")
-        return self.perform(lambda: sstv.encode(rgb).tobytes(), "", min(gain, 5), out, top=5)     # louder spoils the colours
+        return self.perform(lambda: sstv.encode(rgb).tobytes(), "", min(gain, CLEAN), out, top=CLEAN)     # louder spoils the colours
 
     def chirp(self, text, gain, out):
         if not chirp:
             raise RuntimeError("Для цього потрібен свіжий ./setup.sh")
         if out == "driver":
             raise RuntimeError("Текст передає лише смарт")
-        return self.perform(lambda: chirp.encode(text), "", gain, out, top=6)
+        return self.perform(lambda: chirp.encode(text), "", gain, out, top=8)
 
     def ghost(self, rgb, gain, out):
         if out == "driver" or not effects:
@@ -416,7 +422,7 @@ class Talker:
         if len(rgb) != 320 * 240 * 3:
             raise RuntimeError("Картинка не того розміру")
         plain = {"low": 60, "high": 7800, "mid": 0, "even": 0}
-        return self.perform(lambda: effects.ghost(rgb), "", gain, out, top=5, shape=plain)
+        return self.perform(lambda: effects.ghost(rgb), "", gain, out, top=CLEAN, shape=plain)
 
     def sweep(self, gain, out):
         if out == "driver" or not music:
@@ -427,7 +433,7 @@ class Talker:
         if out == "driver" or not effects or "eq" not in features():
             raise RuntimeError("Для вирівнювання потрібен смарт і свіжий ./setup.sh")
         plain = {"low": 60, "high": 7800, "mid": 0, "even": 0}      # nothing but the equalizer may change the loudness
-        return self.perform(lambda: effects.compare(band, BANDS), "", gain, out, top=5, shape=plain)
+        return self.perform(lambda: effects.compare(band, BANDS), "", gain, out, top=CLEAN, shape=plain)
 
     def set_eq(self, on, gains, gain):
         self.eq = {"on": on, "gains": [clamp(g, -15, 6, 0) for g in gains][:8] + [0] * (8 - len(gains))}
@@ -640,7 +646,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, effects.midi(self.path[6:].removesuffix(".mid")), "audio/midi")
         if self.path == "/state":
             a, air, judge = talker.alarm, talker.stream, talker.judge
-            return self.reply(200, {"busy": talker.state(), "adjustable": "control" in features(), "eq": "eq" in features(),
+            return self.reply(200, {"busy": talker.state(), "gain": talker.gain, "adjustable": "control" in features(), "eq": "eq" in features(),
                                     "fast": "fast" in features(), "ringing": talker.ringing,
                                     "lamps": bool(lights) and lights.allowed(), "notices": talker.notices.alive(),
                                     "auto": judge and {"hears": judge.hears, "shape": judge.knobs}, "canauto": bool(adapt),
@@ -659,7 +665,7 @@ class Handler(BaseHTTPRequestHandler):
                     raise RuntimeError("Для пісень потрібен повний ./setup.sh")
                 return self.reply(200, {"tunes": songs.add(urllib.parse.unquote(self.path.split("?", 1)[1]), self.rfile.read(size))})
             q = json.loads(self.rfile.read(size) or b"{}")
-            gain = clamp(q.get("gain"), 1, 10, 5)
+            gain = clamp(q.get("gain"), 1, 10, CLEAN)
             out = q.get("out") if q.get("out") in OUTS else "beeper"
             if self.path == "/music":
                 return self.reply(200, talker.concert(str(q.get("tune")), clamp(q.get("speed"), .5, 2, 1),

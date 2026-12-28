@@ -230,7 +230,7 @@ h2.first{margin-top:0}
     </div>
     <div class="row"><input id="caption" type="text" maxlength="60" aria-label="Підпис на картинці" placeholder="Підпис на картинці"></div>
     <h2>Передати: телефон намалює сам</h2>
-    <ol class="note"><li>На телефоні відкрий програму для SSTV, на Android це Robot36.</li><li>Піднеси телефон до пищика впритул і тисни «Передати».</li><li>Сиди тихо й дивись, як малює. Якщо сніжить, додай нахабності до 5.</li></ol>
+    <ol class="note"><li>На телефоні відкрий програму для SSTV, на Android це Robot36.</li><li>Піднеси телефон до пищика впритул і тисни «Передати».</li><li>Сиди тихо й дивись, як малює. Якщо сніжить, додай нахабності до 7.</li></ol>
     <h2>Сховати у звук: чути виття, а видно картинку</h2>
     <ol class="note"><li>На телефоні відкрий будь-який аналізатор спектра з «водоспадом» (spectrogram, waterfall), наприклад Spectroid.</li><li>Піднеси впритул і тисни «Сховати у звук». Картинка з'явиться між 600 і 6600 Гц.</li><li>Найкраще видно просте й контрастне: напис, обличчя, силует.</li></ol>
   </div>
@@ -273,7 +273,7 @@ h2.first{margin-top:0}
   <button id="stop" title="Esc">Заткнути</button>
   <button id="loop" aria-pressed="false" title="Грати по колу">По колу</button>
   <div id="now"><span id="title">Тиша</span><span id="clock"></span><div id="line"><i></i></div></div>
-  <label>Нахабність <output id="gainv"></output><input id="gain" type="range" min="1" max="10" step="1" value="5"></label>
+  <label>Нахабність <output id="gainv"></output><input id="gain" type="range" min="1" max="10" step="1" value="7"></label>
   <label>Швидкість <output id="speedv"></output><input id="speed" type="range" min=".5" max="1.8" step=".1" value="1"></label>
   <label>Чим грати<select id="out"><option value="beeper">Смарт: гучніший</option><option value="fast">Смарт 2: чистіший</option><option value="driver">Звичайний біп: лише ноти</option><option value="headphones">Навушники</option></select></label>
 </footer>
@@ -509,10 +509,10 @@ const alarm=at=>call("/alarm",{at,tune:$("wake").value,text:$("wake").value==="t
 $("arm").onclick=()=>{if($("when").value)alarm($("when").value)};$("disarm").onclick=()=>alarm(null);
 // what was chosen last time
 const KEEP=["out","gain","speed","voice","tune","band","minus","drums","voices","humdrums","when","wake"];
-try{const old=JSON.parse(localStorage.ui);for(const id of KEEP)if(old[id]!=null){const was=$(id).value;$(id).value=old[id];if($(id).value==="")if(old[id]!=="")$(id).value=was}}catch{}
-addEventListener("change",()=>localStorage.ui=JSON.stringify(Object.fromEntries(KEEP.map(id=>[id,$(id).value]))));
+try{const old=JSON.parse(localStorage.ui);if(!localStorage.scale&&old.gain)old.gain=[1,2,4,5,7,8,8,9,9,10][old.gain-1];for(const id of KEEP)if(old[id]!=null){const was=$(id).value;$(id).value=old[id];if($(id).value==="")if(old[id]!=="")$(id).value=was}}catch{}
+localStorage.scale=2;const keep=()=>localStorage.ui=JSON.stringify(Object.fromEntries(KEEP.map(id=>[id,$(id).value])));keep();addEventListener("change",keep);
 openTab(Math.min(tabs.length-1,Math.max(0,+localStorage.tab||0)));
-const GAIN=g=>["шепоче","соромиться","ввічливий","спокійний","нормальний","бадьорий","базарний","нахабний","сусіди плачуть","ПРОКЛЯТТЯ"][g-1];
+const GAIN=g=>["шепоче","соромиться","ввічливий","тихенький","спокійний","стриманий","нормальний","базарний","сусіди плачуть","ПРОКЛЯТТЯ"][g-1];
 const knobs=()=>{const bare=$("out").value==="driver";for(const b of document.querySelectorAll(".voice,#gain,#phrases button"))b.disabled=bare;cards();stations();$("smart").hidden=bare;$("hum").hidden=!bare;$("speedv").textContent=(+$("speed").value).toFixed(1)+"×";$("gainv").textContent=GAIN(+$("gain").value)};
 $("speed").oninput=$("gain").oninput=$("out").onchange=knobs;knobs();
 $("gain").addEventListener("input",adjust);$("out").addEventListener("change",again);
