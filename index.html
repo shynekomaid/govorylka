@@ -387,6 +387,7 @@ const CATS={"Наше":["anthem","anthem-simple","shchedryk"],
  "Меми":["nokia","polka","trombone","shave","korobeiniki","mountain","toccata","valkyries","funeral"],
  "Класика":["joy","elise","turkish","cancan","entertainer","bride"],
  "Застілля":["birthday","bella","cucaracha","sailor","jingle"],
+ "NES":k=>k.startsWith("nes:"),
  "На кожен день":["yellow","red","clear","motor","warn","nuclear","chemical","real"].map(k=>"fx:alert-"+k),
  "Тривоги":k=>k.startsWith("fx:alert")&&!CATS["На кожен день"].includes(k),"Ефекти":k=>/^fx:(?!alert)/.test(k),"Мої MP3":k=>/^(midi|song):/.test(k)};
 const inCat=(k,c)=>c==="Усе"||(c==="Улюблене"?stars.has(k):Array.isArray(CATS[c])?CATS[c].includes(k):CATS[c](k));
@@ -398,7 +399,7 @@ function cards(){
  $("cards").replaceChildren(...keys.map(k=>{
   const c=document.createElement("div"),add=(cls,text,label,f)=>{const b=document.createElement("button");b.className=cls;b.textContent=text;if(label)b.setAttribute("aria-label",label);b.onclick=()=>f(b);c.append(b);return b};
   c.className="card";c.dataset.k=k;c.classList.toggle("on",k===playing);
-  add("go",TUNES[k],"",()=>playing===k?stop():play(k)).disabled=bare&&/^(fx|song):/.test(k);
+  add("go",TUNES[k],"",()=>playing===k?stop():play(k)).disabled=bare&&/^(fx|song|nes):/.test(k);
   if(SIGNALS.includes(k.slice(3))){const a=document.createElement("a");a.className="mid";a.textContent="MIDI";a.href="/midi/"+k.slice(3)+".mid";a.download=TUNES[k].replace(/:/g,"")+".mid";a.setAttribute("aria-label","Завантажити MIDI: "+TUNES[k]);c.append(a)}
   if(inCat(k,"Мої MP3"))add("del","✕","Видалити "+TUNES[k],b=>{if(b.textContent==="✕"){b.textContent="Видалити?";setTimeout(()=>b.textContent="✕",3000)}else forget(k)});
   add("star",stars.has(k)?"★":"☆","Улюблене: "+TUNES[k],()=>{stars.has(k)?stars.delete(k):stars.add(k);localStorage.stars=JSON.stringify([...stars]);cards()}).setAttribute("aria-pressed",stars.has(k));
@@ -406,7 +407,7 @@ function cards(){
  $("fake").hidden=!keys.some(k=>k.startsWith("fx:alert"))||(cat==="Усе"&&!want);
  $("none").hidden=keys.length>0;$("none").textContent=want?"Такої не знаю. Додай кнопкою «Додати MP3».":cat==="Улюблене"?"Тисни ☆ біля пісні, і вона з'явиться тут.":"Тут порожньо. Додай першу кнопкою «Додати MP3»."}
 async function forget(k){try{if(playing===k)await stop();const left=(await call("/forget",{tune:k})).tunes;for(const t of Object.keys(TUNES))if(!left.includes(t)){delete TUNES[t];stars.delete(t)}lists();cards()}catch(e){fail(e)}}
-function lists(){for(const id of["tune","wake"]){const was=$(id).value;$(id).replaceChildren(...Object.entries(TUNES).filter(([k])=>!/^(song|fx):/.test(k)).map(([k,name])=>new Option(name+(id==="wake"?", з барабанами":""),k)));
+function lists(){for(const id of["tune","wake"]){const was=$(id).value;$(id).replaceChildren(...Object.entries(TUNES).filter(([k])=>!/^(song|fx|nes):/.test(k)).map(([k,name])=>new Option(name+(id==="wake"?", з барабанами":""),k)));
   if(id==="wake")$(id).append(new Option("Словами з вкладки «Говорити»","text"));if([...$(id).options].some(o=>o.value===was))$(id).value=was}}
 lists();$("find").oninput=cards;
 $("any").onclick=()=>{const all=[...$("cards").querySelectorAll(".go:not(:disabled)")];if(all.length)pick(all.filter(b=>b.parentNode.dataset.k!==playing)).click()};

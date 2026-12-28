@@ -28,9 +28,9 @@ DEVICE = os.environ.get("BEEP_DEVICE", "/dev/input/by-path/platform-pcspkr-event
 
 try:
     from piper_tts import PiperVoice, SynthesisConfig
-    import adapt, effects, lights, nes, music, numpy as np, sing, songs, sstv
+    import adapt, cartridge, effects, lights, nes, music, numpy as np, sing, songs, sstv
 except ImportError:
-    PiperVoice = adapt = nes = effects = lights = music = sing = songs = sstv = None
+    PiperVoice = adapt = cartridge = nes = effects = lights = music = sing = songs = sstv = None
 
 
 @functools.lru_cache(maxsize=4)
@@ -413,8 +413,12 @@ class Talker:
     def concert(self, tune, speed, drums, gain, out, minus=False):
         if not music:
             raise RuntimeError("Для музики потрібен повний ./setup.sh")
-        if out == "driver" and (minus or tune.startswith(("song:", "fx:"))):
+        if out == "driver" and (minus or tune.startswith(("song:", "fx:", "nes:"))):
             raise RuntimeError("Звичайний біп такого не вміє, вибери смарт")
+        if tune.startswith("nes:"):                                 # always by the chip, whatever plays it
+            if tune not in cartridge.names():
+                raise RuntimeError("Нема такого картриджа")
+            return self.perform(lambda: nes.play(tune, speed, drums != "none", minus).tobytes(), cartridge.names()[tune], gain, out, shape=CHIP)
         if tune in effects.names():
             # an alert should amuse the room, not frighten the street
             old = nes.sampled if out == "nes" else bytes
@@ -687,7 +691,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self.own_host():
             return self.reply(403, {"error": "no"})
         if self.path == "/":
-            names = json.dumps(music.names() | songs.names() | effects.names() if music else {}, ensure_ascii=False).replace("<", "\\u003c")
+            names = json.dumps(music.names() | cartridge.names() | songs.names() | effects.names() if music else {}, ensure_ascii=False).replace("<", "\\u003c")
             page = (HERE / "index.html").read_text().replace("%TOKEN%", TOKEN).replace("{/*TUNES*/}", names).replace("[/*SIGNALS*/]", json.dumps(list(effects.SIGNALS) if effects else [])).replace("{/*RADIO*/}", json.dumps(radio.names(), ensure_ascii=False).replace("<", "\\u003c")).replace("{/*SET*/}", json.dumps(talker.settings)).replace("{/*EQ*/}", json.dumps(talker.eq))
             return self.reply(200, page.encode(), "text/html")
         if self.path.startswith("/midi/") and effects and self.path[6:].removesuffix(".mid") in effects.SIGNALS:
@@ -739,7 +743,7 @@ class Handler(BaseHTTPRequestHandler):
                     (music.MIDI_DIR / tune.split(":", 2)[2]).unlink()
                 else:
                     raise RuntimeError("Нема такої пісні")
-                return self.reply(200, {"tunes": list(music.names() | songs.names() | effects.names())})
+                return self.reply(200, {"tunes": list(music.names() | cartridge.names() | songs.names() | effects.names())})
             if self.path == "/radio":
                 return self.reply(200, {"on": talker.tune_in(str(q.get("station")), gain, out, bool(q.get("minus")))})
             if self.path == "/station":

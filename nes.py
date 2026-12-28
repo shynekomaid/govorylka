@@ -8,7 +8,7 @@ Everything else (speech, recordings, radio) goes through the fifth voice, 1-bit 
 As a program: 16-bit mono at 16 kHz from stdin to stdout, on the fly."""
 import os, subprocess, sys
 import numpy as np
-import music
+import cartridge, music
 
 RATE, CPU, FPS, OVER = 16000, 1789773, 60, 6
 FINE = RATE * OVER                              # 96 kHz: exactly 1600 in a frame
@@ -96,6 +96,8 @@ class Synth:
 
 def score(tune):
     """-> melody [(start, end, note)], chords [(start, end, notes)], bass [(start, end, note)], drums [(time, kind)]"""
+    if tune.startswith("nes:"):
+        return cartridge.score(tune[4:])
     music.check(tune)
     if tune not in music.TUNES:
         _, which, name = tune.split(":", 2)
@@ -132,6 +134,8 @@ def score(tune):
 
 
 def play(tune, speed=1, drums=True, minus=False):
+    if tune[4:] in cartridge.SOUNDS and tune.startswith("nes:"):
+        return cartridge.sound(tune[4:], Chip)
     top, chords, bass, hits = score(tune)
     if minus and not chords and not bass:
         raise RuntimeError("Тут сама мелодія, мінуса нема")
@@ -194,13 +198,25 @@ def play(tune, speed=1, drums=True, minus=False):
                 chip.low["note"][a + i], chip.low["on"][a + i] = n, True
     if minus:
         lead["loud"][:] = 0
-    return chip.play()
+    sound = chip.play()
+    if drums and tune.startswith("nes:"):                           # these also have recorded drums in the sample voice
+        mix, crisp = sound * .8, {}
+        for kind in "KS":
+            y = cartridge.drum(kind)
+            crisp[kind] = Samples(even=False).feed(y) * np.minimum(1, np.arange(len(y), 0, -1) / 400)
+        for t, c in hits:
+            a = frame(t) * RATE // FPS
+            if c in crisp and a < len(mix):
+                y = crisp[c][:len(mix) - a]
+                mix[a:a + len(y)] += y * 9000
+        sound = (mix / np.abs(mix).max() * 29000).astype(np.int16)
+    return sound
 
 
 class Samples:
     """The fifth voice: every sample may only go one step up or down, so everything comes out crunchy."""
-    def __init__(self):
-        self.level, self.at, self.last, self.loud, self.slow = 63, 0.0, 0.0, .1, np.zeros(2)
+    def __init__(self, even=True):
+        self.even, self.level, self.at, self.last, self.loud, self.slow = even, 63, 0.0, 0.0, .1, np.full(2, 63.)
 
     def feed(self, x):
         """x: floats at RATE -> the same length"""
@@ -213,7 +229,7 @@ class Samples:
             now = np.abs(piece).max()
             before, self.loud = self.loud, max(.02, self.loud + (now - self.loud) * (.7 if now > self.loud else .03))
             parts.append(piece / np.linspace(before, self.loud, len(piece)))
-        x = np.clip(np.concatenate(parts), -1.2, 1.2)
+        x = np.clip(np.concatenate(parts) if self.even else x, -1.2, 1.2)
         wave = np.concatenate([[self.last], x])
         self.last = x[-1]
         ratio = RATE / SAMPLE_RATE
