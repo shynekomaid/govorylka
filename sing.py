@@ -4,26 +4,9 @@ Piper tells how long every letter lasts, so vowels can be stretched over the not
 consonants keep their speed and land just before the beat. The voice is rebuilt from its own
 formants (LPC) with a new pitch; hissing consonants are copied from the original as they are.
 """
-import re
 import numpy as np
 import onnxruntime
 
-SEMI = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
-_VERSE = """E5:6 E5:2 E5:2 D5:2 E5:2 F5:2 G5:6 F5:2 E5:4 D5:4 C5:4 E5:4 B4:4 E5:4 A4:2 G#4:2 A4:2 B4:2 C5:4 D5:4
- E5:6 E5:2 E5:2 D5:2 E5:2 F5:2 G5:6 F5:2 E5:4 D5:4 C5:4 A4:4 E5:6 G#4:2 A4:8 A4:4 r:4
- B4:6 B4:2 E5:2 D5:2 C5:2 B4:2 A4:2 B4:2 C5:2 A4:2 B4:4 B4:4 C5:6 C5:2 D5:4 D5:4 E5:8 E5:4 r:4
- B4:6 B4:2 E5:2 D5:2 C5:2 B4:2 A4:2 B4:2 C5:2 A4:2 B4:4 B4:4 C5:4 E5:4 B4:4 E5:4 A4:6 B4:2 C5:2 D5:2 E5:2 F5:2 """
-_CHORUS = """G5:6 F#5:2 G5:4 E5:4 D5:4 D5:4 G5:2 F5:2 E5:2 D5:2 C5:4 C5:4 D5:4 D5:4 E5:6 D5:2 C5:2 D5:2 E5:2 F5:2
- G5:6 F#5:2 G5:4 E5:4 D5:4 D5:4 G5:2 F5:2 E5:2 D5:2 C5:4 A4:4 E5:6 G#4:2 A4:8 A4:4 r:4 """
-TUNES = {       # quarter notes per minute, notes with lengths in sixteenths
-    "anthem": (80, _VERSE + _CHORUS),
-    "shchedryk": (120, "Bb4:4 A4:2 Bb4:2 G4:4 " * 4 + "D5:4 C5:2 D5:2 Bb4:4 " * 4),
-    "korobeiniki": (110, """E5:4 B4:2 C5:2 D5:4 C5:2 B4:2 A4:4 A4:2 C5:2 E5:4 D5:2 C5:2 B4:6 C5:2 D5:4 E5:4 C5:4 A4:4 A4:4 r:4
-        r:2 D5:4 F5:2 A5:4 G5:2 F5:2 E5:6 C5:2 E5:4 D5:2 C5:2 B4:4 B4:2 C5:2 D5:4 E5:4 C5:4 A4:4 A4:4 r:4"""),
-    "funeral": (66, "Bb4:4 Bb4:3 Bb4:1 Bb4:8 Db5:3 C5:1 C5:3 Bb4:1 Bb4:3 A4:1 Bb4:8"),
-    "joy": (120, """E5:4 E5:4 F5:4 G5:4 G5:4 F5:4 E5:4 D5:4 C5:4 C5:4 D5:4 E5:4 E5:6 D5:2 D5:8
-        E5:4 E5:4 F5:4 G5:4 G5:4 F5:4 E5:4 D5:4 C5:4 C5:4 D5:4 E5:4 D5:6 C5:2 C5:8"""),
-}
 VOWELS = set("аеєиіїоуюя")
 HISS = set("пткфсшщчцх")
 HOP, WIN, FFT, ORDER = 0.005, 0.03, 1024, 22
@@ -37,21 +20,6 @@ def open_with_timing(model):
     output = b"\x62" + bytes([len(info)]) + info
     return onnxruntime.InferenceSession(model.read_bytes() + b"\x3a" + bytes([len(output)]) + output,
                                         providers=["CPUExecutionProvider"])
-
-
-def melody(name, speed, octave):
-    bpm, text = TUNES[name]
-    unit = 60 / bpm / 4 / speed
-    out = []
-    for token in text.split():
-        pitch, length = token.split(":")
-        hz = 0
-        if pitch != "r":
-            m = re.fullmatch(r"([A-G])([#b]?)(\d)", pitch)
-            n = SEMI[m[1]] + {"#": 1, "b": -1, "": 0}[m[2]] + 12 * (int(m[3]) + 1 + octave)
-            hz = 440 * 2 ** ((n - 69) / 12)
-        out.append((hz, float(length) * unit))
-    return out
 
 
 def letters(chunks):
@@ -120,10 +88,10 @@ def formants(x, rate):
     return np.sqrt(np.maximum(err, 0) / win)[:, None] / np.fft.rfft(a, FFT) / (1 - .9 * z)
 
 
-def sing(chunks, tune, speed, octave, rate):
-    """-> 16-bit mono sound at the same rate, [(start, end, hz)]"""
+def sing(chunks, notes, rate):
+    """notes: [(hz, seconds)], hz 0 = rest -> 16-bit mono sound at the same rate, [(start, end, hz)]"""
     x, marks = letters(chunks)
-    out, src, score = plan(marks, melody(tune, speed, octave), rate)
+    out, src, score = plan(marks, notes, rate)
     n = int((out[-1] + .1) * rate)
     times = np.arange(n) / rate
     where = np.interp(times, out, src)                          # source time for each output sample

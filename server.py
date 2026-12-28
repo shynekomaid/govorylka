@@ -4,7 +4,7 @@
 Start with ./govorylka.sh. Listens on 127.0.0.1 only; every command needs the token
 from the page, so other sites open in the browser cannot make the computer swear.
 """
-import array, json, os, secrets, shutil, signal, subprocess, sys, threading, time, webbrowser
+import array, functools, json, os, secrets, shutil, signal, subprocess, sys, threading, time, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -19,9 +19,22 @@ RATE, OUT_RATE = 16000, 33144
 
 try:
     from piper_tts import PiperVoice, SynthesisConfig
-    import sing
+    import music, sing
 except ImportError:
-    PiperVoice = sing = None
+    PiperVoice = music = sing = None
+
+
+@functools.lru_cache(maxsize=4)
+def concert(tune, speed, drums):
+    return music.play(tune, speed, drums).tobytes()
+
+
+def mouth(data):
+    """Loudness 25 times a second, 0..1: how wide the mouth is."""
+    samples, step = array.array("h", data), RATE // 25
+    loud = [max(map(abs, samples[i:i + step])) for i in range(0, len(samples), step)]
+    top = max(loud, default=1) or 1
+    return [round(m / top, 2) for m in loud]
 
 
 class Talker:
@@ -44,7 +57,8 @@ class Talker:
                     sentence_silence=0 if tune else 0.25), include_alignments=bool(tune)))
             rate = chunks[0].sample_rate if chunks else RATE
             if tune:
-                raw = sing.sing(chunks, tune, speed, -2 if who == "mykyta" else -1, rate)[0].tobytes()
+                notes = music.melody(tune, speed, -2 if who == "mykyta" else -1)
+                raw = sing.sing(chunks, notes, rate)[0].tobytes()
             else:
                 raw = b"".join(c.audio_int16_bytes for c in chunks)
             fmt = ["-f", "s16le", "-ac", "1", "-ar", str(rate)]
@@ -104,21 +118,26 @@ class Talker:
         text = speakable(text)
         if not text.strip(" .,!?:;'—-"):
             raise RuntimeError("Він мовчить, бо казати нічого")
+        return self.perform(lambda: self.wav16k(text, who, speed, tune), text, gain, out)
+
+    def concert(self, tune, speed, drums, gain, out):
+        if not music:
+            raise RuntimeError("Для музики потрібен повний ./setup.sh")
+        music.check(tune)
+        return self.perform(lambda: concert(tune, speed, drums), music.names()[tune], gain, out)
+
+    def perform(self, make, said, gain, out):
         with self.lock:
             self.kill()
             self.job += 1
             job = self.job
-        data = self.wav16k(text, who, speed, tune)
+        data = make()
         with self.lock:
             if job != self.job:             # stopped or replaced while thinking
                 return {"mouth": [], "said": ""}
             self.kill()
             self.play("say", data, gain, out)
-        samples = array.array("h", data)
-        step = RATE // 25
-        mouth = [max(map(abs, samples[i:i + step])) for i in range(0, len(samples), step)]
-        top = max(mouth, default=1) or 1
-        return {"mouth": [round(m / top, 2) for m in mouth], "said": text}
+        return {"mouth": mouth(data), "said": said}
 
     def live(self, gain):
         with self.lock:
@@ -166,7 +185,8 @@ class Handler(BaseHTTPRequestHandler):
         if not self.own_host():
             return self.reply(403, {"error": "no"})
         if self.path == "/":
-            page = (HERE / "index.html").read_text().replace("%TOKEN%", TOKEN)
+            names = json.dumps(music.names() if music else {}, ensure_ascii=False).replace("<", "\\u003c")
+            page = (HERE / "index.html").read_text().replace("%TOKEN%", TOKEN).replace("{/*TUNES*/}", names)
             return self.reply(200, page.encode(), "text/html")
         if self.path == "/state":
             return self.reply(200, {"busy": talker.state()})
@@ -179,11 +199,14 @@ class Handler(BaseHTTPRequestHandler):
         try:
             q = json.loads(self.rfile.read(size) or b"{}")
             gain = clamp(q.get("gain"), .5, 16, 4)
+            out = "headphones" if q.get("out") == "headphones" else "beeper"
+            if self.path == "/music":
+                return self.reply(200, talker.concert(str(q.get("tune")), clamp(q.get("speed"), .5, 2, 1),
+                                                      q.get("drums") if q.get("drums") in ("all", "none") else "intro", gain, out))
             if self.path == "/say":
-                out = "headphones" if q.get("out") == "headphones" else "beeper"
                 return self.reply(200, talker.say(str(q.get("text", ""))[:1000], q.get("voice"),
                                                   clamp(q.get("speed"), .5, 2, 1), gain, out,
-                                                  q.get("tune") if sing and q.get("tune") in sing.TUNES else None))
+                                                  q.get("tune") if music and q.get("tune") in music.names() else None))
             if self.path == "/live":
                 talker.live(gain)
             elif self.path == "/stop":

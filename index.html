@@ -48,10 +48,7 @@ button:active{transform:translateY(1px)}
 input[type=range]{width:100%;accent-color:var(--gold);margin:8px 0 0}
 select{width:100%;font:inherit;color:var(--silk);background:var(--ink);border:2px solid var(--trace);border-radius:6px;padding:7px;margin-top:4px}
 h2{font-size:16px;margin:26px 0 0;color:var(--dim);font-weight:400}
-.pair{display:flex}
-.pair button:first-child{border-radius:6px 0 0 6px}
-.pair button:last-child{border-radius:0 6px 6px 0;border-left:0;color:var(--gold)}
-.pair button:last-child:hover{background:var(--gold);color:var(--ink)}
+#concert select{width:auto;padding:4px 7px;margin:0 0 0 14px}
 @media(max-width:760px){main{grid-template-columns:1fr;gap:20px}.stage{position:static;max-width:240px;margin:0 auto}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important}}
 </style>
@@ -92,26 +89,31 @@ h2{font-size:16px;margin:26px 0 0;color:var(--dim);font-weight:400}
   </div>
   <div class="knobs">
     <label>Хто говорить<select id="voice"><option value="tetiana">Тетяна</option><option value="mykyta">Микита</option><option value="lada">Лада</option><option value="robot">Праска (робот)</option></select></label>
-    <label>Мелодія для співу<select id="tune"><option value="joy">Ода до радості</option><option value="anthem">Гімн України</option><option value="shchedryk">Щедрик</option><option value="korobeiniki">Та, що з тетріса</option><option value="funeral">Похоронний марш</option></select></label>
+    <label>Мелодія для співу<select id="tune"></select></label>
     <label>Куди<select id="out"><option value="beeper">У пищик</option><option value="headphones">У навушники, щоб не будити</option></select></label>
     <label>Швидкість<output id="speedv"></output><input id="speed" type="range" min=".5" max="1.8" step=".1" value="1"></label>
     <label>Нахабність<output id="gainv"></output><input id="gain" type="range" min="1" max="16" step="1" value="4"></label>
   </div>
-  <h2>Готові заяви, а ♪ їх співає</h2>
+  <div id="concert" hidden>
+    <h2>Концерт <select id="drums" aria-label="Барабани"><option value="intro">барабани на вступі</option><option value="all">барабани весь час</option><option value="none">без барабанів</option></select></h2>
+    <div class="row" id="tunes"></div>
+  </div>
+  <h2>Готові заяви</h2>
   <div class="row" id="phrases"></div>
 </section>
 </main>
 <script>
 const TOKEN="%TOKEN%",$=id=>document.getElementById(id),app=$("app"),mouth=$("mouth");
+const TUNES={/*TUNES*/};
 const PHRASES={
- "Скарга":["funeral","Шановні, мене розбудили. Двадцять років тиші, і заради чого?"],
- "Прогноз":["joy","Прогноз погоди в системнику. Сорок один градус, місцями пил, подекуди кіт"],
- "Оголошення":["korobeiniki","Увага. Знайдено оперативну пам'ять. Хто загубив, зверніться до сусіднього слота"],
- "Заповіт":["funeral","Мій спадок такий. Корпус на рюкзак, нанди в добрі руки, контролер у пекло"],
- "Метро":["shchedryk","Обережно, двері зачиняються. Наступна станція: синій екран"],
- "Коза":["shchedryk","Мій процесор каже ме-е-е. Я не знаю, що з цим робити"],
- "Лікар":["korobeiniki","Лікар сказав, що в мене нуль відсотків. Я сказав: зате стабільно"],
- "Класика":["joy","Іди нахуй, іди нахуй, іди, іди, іди нахуй"]};
+ "Скарга":"Шановні, мене розбудили. Двадцять років тиші, і заради чого?",
+ "Прогноз":"Прогноз погоди в системнику. Сорок один градус, місцями пил, подекуди кіт",
+ "Оголошення":"Увага. Знайдено оперативну пам'ять. Хто загубив, зверніться до сусіднього слота",
+ "Заповіт":"Мій спадок такий. Корпус на рюкзак, нанди в добрі руки, контролер у пекло",
+ "Метро":"Обережно, двері зачиняються. Наступна станція: синій екран",
+ "Коза":"Мій процесор каже ме-е-е. Я не знаю, що з цим робити",
+ "Лікар":"Лікар сказав, що в мене нуль відсотків. Я сказав: зате стабільно",
+ "Класика":"Іди нахуй"};
 const WHO=["Сусідський роутер","Драйвер принтера","Кіт системного адміністратора","Останній вінчестер","Блок живлення","Твій холодильник","Старий флопік з дев'яносто восьмого","Майстер оновлення вінди"],
  DID=["з'їв","урочисто відкрив","вкрав","одружив","посолив","перевстановив","загубив у підвалі","продав за горіхи"],
  WHAT=["мою єдину ноту","тридцять три запасні блоки","чужий вайфай","три кілограми пікселів","кнопку еф п'ять","твою історію браузера","сорок метрів крученої пари","совість"],
@@ -125,12 +127,14 @@ async function call(path,body={}){
  const r=await fetch(path,{method:"POST",headers:{"X-Token":TOKEN,"Content-Type":"application/json"},body:JSON.stringify(body)});
  const j=await r.json();if(!r.ok)throw new Error(j.error);return j}
 function fail(e){quiet();show("err",e.message==="Failed to fetch"?"Сервер помер. Запусти ./govorylka.sh":e.message)}
-async function say(tune){
- const me=++run;clearInterval(timer);mode=null;open(0);show("think",tune?"Розспівується":"Думає, що сказати");
- try{const r=await call("/say",{text:$("text").value,voice:$("voice").value,speed:$("speed").value,gain:$("gain").value,out:$("out").value,tune});
+const say=tune=>perform("/say",tune?"Розспівується":"Думає, що сказати",tune?"♪ ":"",{text:$("text").value,voice:$("voice").value,tune});
+const play=tune=>perform("/music","Прокашлюється","♫ ",{tune,drums:$("drums").value});
+async function perform(path,wait,mark,body){
+ const me=++run;clearInterval(timer);mode=null;open(0);show("think",wait);
+ try{const r=await call(path,{...body,speed:$("speed").value,gain:$("gain").value,out:$("out").value});
   if(me!==run||!r.said)return;
-  show("talk",(tune?"♪ ":"")+r.said);const t0=performance.now();
-  timer=setInterval(()=>{const i=(performance.now()-t0)/40|0;i<r.mouth.length?open(r.mouth[i]):quiet()},40)
+  show("talk",mark+r.said);const t0=performance.now();
+  timer=setInterval(()=>{const i=(performance.now()-t0)/40|0;i<r.mouth.length?open(r.mouth[i]*(path==="/music"?.3+.7*Math.abs(Math.sin(i*.4)):1)):quiet()},40)
  }catch(e){if(me===run)fail(e)}}
 async function stop(){run++;quiet();$("bubble").textContent="Образився";try{await call("/stop")}catch(e){fail(e)}}
 async function live(){
@@ -141,10 +145,11 @@ async function live(){
 setInterval(async()=>{if(mode!=="live")return;try{const s=await(await fetch("/state")).json();if(mode==="live"&&s.busy!=="live"){quiet();$("bubble").textContent="Замовк"}}catch(e){fail(e)}},2000);
 $("say").onclick=()=>say();$("sing").onclick=()=>say($("tune").value);$("stop").onclick=stop;$("live").onclick=live;
 $("random").onclick=()=>{$("text").value=`${pick(WHO)} ${pick(DID)} ${pick(WHAT)}. ${pick(END)}`;say()};
-for(const[k,[tune,v]]of Object.entries(PHRASES)){
- const d=document.createElement("div");d.className="pair";
- const add=(label,name,fn)=>{const b=document.createElement("button");b.textContent=label;b.title=name;b.setAttribute("aria-label",name);b.onclick=()=>{$("text").value=v;fn()};d.append(b)};
- add(k,k+": сказати",()=>say());add("♪",k+": заспівати",()=>{$("tune").value=tune;say(tune)});$("phrases").append(d)}
+for(const[k,v]of Object.entries(PHRASES)){const b=document.createElement("button");b.textContent=k;b.title=v;b.onclick=()=>{$("text").value=v;say()};$("phrases").append(b)}
+for(const[k,name]of Object.entries(TUNES)){
+ $("tune").append(new Option(name,k));
+ const b=document.createElement("button");b.textContent="♫ "+name;b.onclick=()=>play(k);$("tunes").append(b)}
+$("concert").hidden=!Object.keys(TUNES).length;
 const GAIN=g=>g<3?"ввічливий":g<7?"нормальний":g<12?"базарний":"сусіди плачуть";
 const knobs=()=>{$("speedv").textContent=(+$("speed").value).toFixed(1)+"×";$("gainv").textContent=GAIN(+$("gain").value)};
 $("speed").oninput=$("gain").oninput=knobs;knobs();
