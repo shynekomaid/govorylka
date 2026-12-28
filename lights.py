@@ -73,15 +73,26 @@ class Lights:
             threading.Thread(target=self.listen, args=(self.tap, self.turn), daemon=True).start()
 
     def listen(self, tap, turn):
-        x, mean, last = np.zeros(1024), np.full(3, 1e-3), None
+        step = self.steps(turn)
         while self.turn == turn and len(data := tap.stdout.read(HOP * 2)) == HOP * 2:
+            step(data)
+
+    def steps(self, turn):
+        """-> a function that takes the sound in pieces of 40 ms and moves the lamps"""
+        x, mean, last = np.zeros(1024), np.full(3, 1e-3), None
+
+        def step(data):
+            nonlocal x, mean, last
+            if len(data) != HOP * 2 or self.turn != turn:
+                return
             x = np.concatenate([x[HOP:], np.frombuffer(data, np.int16) / 32768])
             e = energy(x[None])[0]
             lit = (e > 1.1 * mean) & (e > .5)
-            mean += (e - mean) * .08
+            mean = mean + (e - mean) * .08
             if last is None or (lit != last).any():
                 self.show(lit, turn)
                 last = lit
+        return step
 
     def stop(self):
         with self.lock:

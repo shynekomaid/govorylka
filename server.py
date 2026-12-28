@@ -9,7 +9,7 @@ import threading, time, urllib.parse, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-import notices
+import notices, radio
 try:
     import chirp
 except ImportError:
@@ -66,6 +66,7 @@ def load_eq():
 
 
 # for recordings: wide, with some life left in the loudness and a hint of bass
+TALK = {"low": 380, "high": 5200, "mid": 8, "bass": 0, "even": 1, "quiet": .02, "stock": 150}
 SONG = {"low": 200, "high": 7400, "mid": 2, "bass": .25, "even": .45, "quiet": .008, "stock": 150}
 
 
@@ -168,6 +169,7 @@ class Talker:
         self.lock, self.voice_lock = threading.Lock(), threading.Lock()
         self.procs, self.what, self.job, self.voice = [], None, 0, None
         self.control, self.top, self.shape = None, 10, {}
+        self.stream = None
         self.eq = load_eq()
         self.lights = lights.Lights() if lights else None
         self.waiting = queue.Queue(3)
@@ -333,6 +335,9 @@ class Talker:
             except subprocess.TimeoutExpired:
                 p.kill()
         self.procs, self.what = [], None
+        if self.stream:
+            self.stream.close()
+            self.stream = None
         if self.control is not None:
             os.close(self.control)
         self.control, self.top = None, 10
@@ -518,6 +523,57 @@ class Talker:
             if self.lights:
                 self.lights.follow("@DEFAULT_MONITOR@")
 
+    def tune_in(self, key, gain, out, minus=False):
+        if out == "driver":
+            raise RuntimeError("Радіо грає лише смарт")
+        if key not in radio.names():
+            raise RuntimeError("Нема такої станції")
+        with self.lock:
+            self.kill()
+            self.job += 1
+            job = self.job
+            stream = self.stream = radio.Stream(key, minus)
+        heard = stream.wait()
+        with self.lock:
+            if job != self.job:                                     # stopped or replaced while connecting
+                stream.close()
+                return False
+            if not heard:
+                self.kill()
+                raise RuntimeError(f"{stream.name} мовчить. Перевір інтернет або посилання на потік")
+            source, first, more = stream.proc.stdout, stream.first, []
+            if minus:
+                bare = self.script("minus.py", stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+                threading.Thread(target=self.pour, args=(first, source, bare.stdin), daemon=True).start()
+                source, first, more = bare.stdout, b"", [bare]
+            try:
+                self.play("radio", None, gain, out, live=True, shape=(TALK if stream.talk else SONG) | {"stock": radio.STOCK})
+            except BaseException:
+                self.kill()
+                for p in more:
+                    p.kill()
+                raise
+            sink = self.procs[-1].stdin
+            self.procs += [stream.proc, *more]
+            step = self.lights.steps(self.lights.turn) if self.lights else None
+            tell = lambda piece: step(piece) if step and self.lights.on and lights.allowed() else None
+            threading.Thread(target=radio.relay, args=(first, source, sink, tell), daemon=True).start()
+        return True
+
+    @staticmethod
+    def pour(first, source, sink):
+        try:
+            sink.write(first)
+            while data := source.read(4096):
+                sink.write(data)
+                sink.flush()
+        except (OSError, ValueError):
+            pass
+        try:
+            sink.close()
+        except (OSError, ValueError):
+            pass
+
     def stop(self):
         self.ringing = False
         with self.lock:
@@ -553,15 +609,16 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(403, {"error": "no"})
         if self.path == "/":
             names = json.dumps(music.names() | songs.names() | effects.names() if music else {}, ensure_ascii=False).replace("<", "\\u003c")
-            page = (HERE / "index.html").read_text().replace("%TOKEN%", TOKEN).replace("{/*TUNES*/}", names).replace("[/*SIGNALS*/]", json.dumps(list(effects.SIGNALS) if effects else [])).replace("{/*SET*/}", json.dumps(talker.settings)).replace("{/*EQ*/}", json.dumps(talker.eq))
+            page = (HERE / "index.html").read_text().replace("%TOKEN%", TOKEN).replace("{/*TUNES*/}", names).replace("[/*SIGNALS*/]", json.dumps(list(effects.SIGNALS) if effects else [])).replace("{/*RADIO*/}", json.dumps(radio.names(), ensure_ascii=False).replace("<", "\\u003c")).replace("{/*SET*/}", json.dumps(talker.settings)).replace("{/*EQ*/}", json.dumps(talker.eq))
             return self.reply(200, page.encode(), "text/html")
         if self.path.startswith("/midi/") and effects and self.path[6:].removesuffix(".mid") in effects.SIGNALS:
             return self.reply(200, effects.midi(self.path[6:].removesuffix(".mid")), "audio/midi")
         if self.path == "/state":
-            a = talker.alarm
+            a, air = talker.alarm, talker.stream
             return self.reply(200, {"busy": talker.state(), "adjustable": "control" in features(), "eq": "eq" in features(),
                                     "fast": "fast" in features(), "ringing": talker.ringing,
                                     "lamps": bool(lights) and lights.allowed(), "notices": talker.notices.alive(),
+                                    "station": air and air.key, "title": air.title if air else "",
                                     "alarm": a and a["at"].strftime("%H:%M")})
         self.reply(404, {"error": "not found"})
 
@@ -603,6 +660,11 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     raise RuntimeError("Нема такої пісні")
                 return self.reply(200, {"tunes": list(music.names() | songs.names() | effects.names())})
+            if self.path == "/radio":
+                return self.reply(200, {"on": talker.tune_in(str(q.get("station")), gain, out, bool(q.get("minus")))})
+            if self.path == "/station":
+                key = radio.forget(str(q["forget"])) if q.get("forget") else radio.add(q.get("name") or "", q.get("url"))
+                return self.reply(200, {"key": key, "stations": radio.names()})
             if self.path == "/chirp":
                 return self.reply(200, talker.chirp(str(q.get("text", ""))[:300], gain, out))
             if self.path == "/ghost":
