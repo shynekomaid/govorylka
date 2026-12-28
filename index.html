@@ -86,7 +86,7 @@ input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
 h2.first{margin-top:0}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 14px}
 .chips button{border-radius:99px;padding:5px 13px;font-size:14px}
-.chips button[aria-pressed=true],#loop[aria-pressed=true],#lamps[aria-pressed=true]{background:var(--gold);border-color:var(--gold);color:var(--ink);font-weight:700}
+.chips button[aria-pressed=true],#loop[aria-pressed=true],#auto[aria-pressed=true],#lamps[aria-pressed=true]{background:var(--gold);border-color:var(--gold);color:var(--ink);font-weight:700}
 #cards,#stations{display:grid;grid-template-columns:repeat(auto-fill,minmax(228px,1fr));gap:8px}
 .how{display:grid;grid-template-columns:1fr 1fr auto;gap:12px;align-items:end;margin-bottom:14px;font-size:14px}
 .how .button{padding:8px 14px;font-size:16px}
@@ -196,7 +196,8 @@ h2.first{margin-top:0}
     <p id="old" class="warn" hidden>Повзунки запрацюють після ./setup.sh, він спитає пароль.</p>
     <div id="smart">
       <h2>Що граємо</h2>
-      <div class="row" id="presets"></div>
+      <div class="row" style="align-items:center"><button id="auto" aria-pressed="true">Автомат</button><span id="presets" class="row" style="margin:0"></span></div>
+      <p id="hears" class="note" role="status"></p>
       <label class="check"><input id="karaoke" type="checkbox"> Караоке: прибрати голос на ходу</label>
       <div class="knobs" id="sliders"></div>
     </div>
@@ -333,21 +334,25 @@ const PRESETS={
  "Кіно й відео":{mid:6,bass:.3,low:260,high:6500,even:.85,quiet:.012,stock:70},
  "Рація":{mid:12,bass:0,low:700,high:3000,even:1,quiet:.05,stock:150},
  "Звичайний":{mid:5,bass:0,low:300,high:6000,even:1,quiet:.012,stock:150}};
-let shape={...PRESETS["Звичайний"]};try{const old=JSON.parse(localStorage.shape);for(const k in shape)if(isFinite(old[k]))shape[k]=+old[k]}catch{}
+const own=()=>{const s={...PRESETS["Звичайний"]};try{const old=JSON.parse(localStorage.shape);for(const k in s)if(isFinite(old[k]))s[k]=+old[k]}catch{}return s};   // as turned by hand
+let shape=own(),auto=localStorage.auto!=="";
+$("auto").onclick=()=>{auto=!auto;if(!auto)shape=own();shaped()};
+function hears(a){if(auto&&a?.shape){for(const[k,min,,step]of SLIDERS)if(a.shape[k]!=null)shape[k]=+(min+Math.round((a.shape[k]-min)/step)*step).toFixed(3);shaped(true)}
+ $("hears").textContent=!auto?"Крутиш сама. Автомат поверне все під те, що грає.":mode!=="live"?"Слухає, що грає, і крутить повзунки за тебе. Торкнешся повзунка, і автомат відпустить.":a?"Зараз чує: "+a.hears:"Прислухається"}
 for(const[k,min,max,step,title,hint]of SLIDERS){const l=document.createElement("label");
  l.innerHTML=`${title}<output></output><input type="range" min="${min}" max="${max}" step="${step}"><small>${hint}</small>`;
- l.dataset.k=k;l.querySelector("input").oninput=e=>{shape[k]=+e.target.value;shaped()};$("sliders").append(l)}
-for(const n in PRESETS){const b=document.createElement("button");b.textContent=n;b.onclick=()=>{shape={...PRESETS[n]};shaped()};$("presets").append(b)}
+ l.dataset.k=k;l.querySelector("input").oninput=e=>{shape[k]=+e.target.value;if(k==="stock"){const o=own();o.stock=shape.stock;localStorage.shape=JSON.stringify(auto?o:shape)}else auto=false;shaped()};$("sliders").append(l)}
+for(const n in PRESETS){const b=document.createElement("button");b.textContent=n;b.onclick=()=>{auto=false;shape={...PRESETS[n]};shaped()};$("presets").append(b)}
 let adjusting;
-function adjust(){clearTimeout(adjusting);adjusting=setTimeout(()=>call("/adjust",{gain:$("gain").value,shape}).catch(fail),40)}
+function adjust(){clearTimeout(adjusting);adjusting=setTimeout(()=>call("/adjust",{gain:$("gain").value,shape,auto}).catch(fail),40)}
 function shaped(quietly){
  SLIDERS.forEach(([k,,,,,,f],i)=>{const l=$("sliders").children[i];l.querySelector("input").value=shape[k];l.querySelector("output").textContent=f(shape[k])});
- for(const b of $("presets").children){const p=PRESETS[b.textContent];b.setAttribute("aria-pressed",Object.keys(p).every(k=>Math.abs(p[k]-shape[k])<1e-6))}
- localStorage.shape=JSON.stringify(shape);if(!quietly)adjust()}
+ for(const b of $("presets").children){const p=PRESETS[b.textContent];b.setAttribute("aria-pressed",!auto&&Object.keys(p).every(k=>Math.abs(p[k]-shape[k])<1e-6))}
+ $("auto").setAttribute("aria-pressed",auto);localStorage.auto=auto?"1":"";if(!auto)localStorage.shape=JSON.stringify(shape);if(!quietly){adjust();hears()}}
 async function live(){
  if(mode==="live")return stop();
  const me=++run;clearInterval(timer);mark(null);
- try{await call("/live",{gain:$("gain").value,out:$("out").value,shape,voices:$("voices").value,drums:!!$("humdrums").value,minus:$("karaoke").checked});if(me!==run)return;mode="live";$("live").textContent="Досить повторювати";track("Повторює за компом");show("talk live",$("out").value==="driver"?"Підслуховує і підспівує нотами":"Підслуховує і повторює");
+ try{await call("/live",{gain:$("gain").value,out:$("out").value,shape,auto,voices:$("voices").value,drums:!!$("humdrums").value,minus:$("karaoke").checked});if(me!==run)return;mode="live";$("live").textContent="Досить повторювати";track("Повторює за компом");show("talk live",$("out").value==="driver"?"Підслуховує і підспівує нотами":"Підслуховує і повторює");
   timer=setInterval(()=>open(Math.random()*.8),90)}catch(e){if(me===run)fail(e)}}
 const onAir=(k,song)=>{track(AIR[k]);$("bubble").textContent=song?"♫ "+song:"Ловить хвилю: "+AIR[k]};
 function aired(k,song){mode="radio";mark("radio:"+k);show("talk live");onAir(k,song);clearInterval(timer);timer=setInterval(()=>open(Math.random()*.8),90)}
@@ -365,14 +370,14 @@ $("stadd").onclick=async()=>{const k=await station({name:$("stname").value,url:$
 $("sturl").onkeydown=e=>{if(e.key==="Enter")$("stadd").click()};
 const again=()=>{if(mode==="live"){mode=null;live()}else if(mode==="radio")$("out").value==="driver"?stop():tuneIn(playing.slice(6))};
 $("noradio").onchange=()=>{if(mode==="radio")again()};
-$("voices").onchange=$("humdrums").onchange=$("karaoke").onchange=again;shaped(true);
+$("voices").onchange=$("humdrums").onchange=$("karaoke").onchange=again;shaped(true);hears();
 let rang=false;
 setInterval(async()=>{const at=run;try{const s=await(await fetch("/state")).json();
  $("armed").textContent=s.ringing?"ВСТАВАЙ":s.alarm?"Заведено на "+s.alarm:"";
  $("oldeq").hidden=s.eq;lampsOk=s.lamps;$("telling").textContent=SET.notices&&!s.notices?"Не чую системних сповіщень":SET.notices?"Слухаю, тихі години з "+SET.from+" до "+SET.to:"";if(!s.fast&&$("out").value==="fast"){$("out").value="beeper";knobs()}$("out").options[1].disabled=!s.fast;$("old").hidden=s.adjustable||$("out").value==="driver";$("live").textContent=mode==="live"?"Досить повторювати":"Повторювати за компом";
  if(s.ringing){rang=true;if(app.className!=="talk"){run++;clearInterval(timer);show("talk","ВСТАВАЙ");timer=setInterval(()=>open(Math.random()),90)}}
  else if(rang){rang=false;quiet()}
- if(at!==run)return;
+ if(at!==run)return;hears(s.auto);
  if(mode&&s.busy!==mode){quiet();$("bubble").textContent="Замовк"}
  else if(s.busy==="radio"&&AIR[s.station]){if(mode!=="radio"&&app.className!=="think")aired(s.station,s.title);else if(mode==="radio")onAir(s.station,s.title)}}catch(e){if(mode)fail(e)}},2000);
 $("say").onclick=()=>say();$("sing").onclick=()=>say($("tune").value);$("stop").onclick=stop;$("live").onclick=live;

@@ -28,9 +28,9 @@ DEVICE = os.environ.get("BEEP_DEVICE", "/dev/input/by-path/platform-pcspkr-event
 
 try:
     from piper_tts import PiperVoice, SynthesisConfig
-    import effects, lights, music, numpy as np, sing, songs, sstv
+    import adapt, effects, lights, music, numpy as np, sing, songs, sstv
 except ImportError:
-    PiperVoice = effects = lights = music = sing = songs = sstv = None
+    PiperVoice = adapt = effects = lights = music = sing = songs = sstv = None
 
 
 @functools.lru_cache(maxsize=4)
@@ -169,7 +169,7 @@ class Talker:
         self.lock, self.voice_lock = threading.Lock(), threading.Lock()
         self.procs, self.what, self.job, self.voice = [], None, 0, None
         self.control, self.top, self.shape = None, 10, {}
-        self.stream = None
+        self.stream, self.ear, self.judge, self.gain = None, None, None, 5
         self.eq = load_eq()
         self.lights = lights.Lights() if lights else None
         self.waiting = queue.Queue(3)
@@ -222,6 +222,7 @@ class Talker:
         """Turn the knobs of whatever is playing now."""
         if shape is not None:
             self.shape = {k: clamp(shape.get(k), *SHAPE[k]) for k in SHAPE}
+        self.gain = gain
         if self.control is None:
             return
         volume, crush = KNOB[min(self.top, round(gain)) - 1]
@@ -320,7 +321,30 @@ class Talker:
             except (RuntimeError, OSError, subprocess.CalledProcessError):
                 print("Сповіщення не прочиталось", flush=True)      # its words stay out of the log
 
+    def listen(self, on):
+        """Live: let the computer's own sound turn the knobs."""
+        if self.ear and (not on or self.ear.poll() is not None):
+            self.ear.terminate()
+            self.ear = self.judge = None
+        if on and not self.ear and adapt:
+            self.ear = subprocess.Popen(["parec", "-d", "@DEFAULT_MONITOR@", "--format=s16le", f"--rate={RATE}", "--channels=2", "--latency-msec=40"],
+                                        stdout=subprocess.PIPE)
+            self.judge = adapt.Judge()
+            threading.Thread(target=self.follow, args=(self.ear, self.judge), daemon=True).start()
+
+    def follow(self, ear, judge):
+        size = adapt.HOP * 4
+        while len(data := ear.stdout.read(size)) == size:
+            if judge.feed(np.frombuffer(data, np.int16).reshape(-1, 2) / 32768):
+                with self.lock:
+                    if self.ear is not ear:
+                        break
+                    self.adjust(self.gain, self.shape | judge.knobs)
+        ear.stdout.close()
+        ear.wait()
+
     def kill(self):
+        self.listen(False)
         if self.lights:
             self.lights.stop()
         if self.keys:
@@ -497,7 +521,7 @@ class Talker:
                 self.lights.play(data)
         return {"mouth": mouth(data), "said": said}
 
-    def live(self, gain, out, shape, voices, drums, minus=False):
+    def live(self, gain, out, shape, voices, drums, minus=False, auto=False):
         if out == "driver":
             check_driver()
         with self.lock:
@@ -522,6 +546,7 @@ class Talker:
                 self.procs.insert(0, heard)
             if self.lights:
                 self.lights.follow("@DEFAULT_MONITOR@")
+            self.listen(auto)
 
     def tune_in(self, key, gain, out, minus=False):
         if out == "driver":
@@ -614,10 +639,11 @@ class Handler(BaseHTTPRequestHandler):
         if self.path.startswith("/midi/") and effects and self.path[6:].removesuffix(".mid") in effects.SIGNALS:
             return self.reply(200, effects.midi(self.path[6:].removesuffix(".mid")), "audio/midi")
         if self.path == "/state":
-            a, air = talker.alarm, talker.stream
+            a, air, judge = talker.alarm, talker.stream, talker.judge
             return self.reply(200, {"busy": talker.state(), "adjustable": "control" in features(), "eq": "eq" in features(),
                                     "fast": "fast" in features(), "ringing": talker.ringing,
                                     "lamps": bool(lights) and lights.allowed(), "notices": talker.notices.alive(),
+                                    "auto": judge and {"hears": judge.hears, "shape": judge.knobs}, "canauto": bool(adapt),
                                     "station": air and air.key, "title": air.title if air else "",
                                     "alarm": a and a["at"].strftime("%H:%M")})
         self.reply(404, {"error": "not found"})
@@ -681,13 +707,18 @@ class Handler(BaseHTTPRequestHandler):
                 tune = q.get("tune") if music and q.get("tune") in music.names() else "anthem"
                 talker.set_alarm(q.get("at"), {"tune": tune, "text": str(q.get("text") or "")[:1000], "voice": q.get("voice")})
             elif self.path == "/live":
-                talker.live(gain, out, q.get("shape") or {}, round(clamp(q.get("voices"), 1, 3, 1)), bool(q.get("drums", True)), bool(q.get("minus")))
+                talker.live(gain, out, q.get("shape") or {}, round(clamp(q.get("voices"), 1, 3, 1)), bool(q.get("drums", True)), bool(q.get("minus")), bool(q.get("auto")))
             elif self.path == "/eq":
                 with talker.lock:
                     talker.set_eq(bool(q.get("on")), list(q.get("gains") or []), gain)
             elif self.path == "/adjust":
                 with talker.lock:
-                    talker.adjust(gain, q.get("shape") if talker.what == "live" and q.get("shape") else None)
+                    shape = q.get("shape") if talker.what == "live" and talker.control is not None else None
+                    if shape:
+                        talker.listen(bool(q.get("auto")))
+                        if talker.ear:                              # by itself: only the delay is still turned by hand
+                            shape = talker.shape | {"stock": shape.get("stock")}
+                    talker.adjust(gain, shape or None)
             elif self.path == "/stop":
                 talker.stop()
             else:
