@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Говорілка</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='15' fill='%23181a19'/><circle cx='16' cy='16' r='5' fill='%23000' stroke='%23777'/></svg>">
+<style>
+:root{--pcb:#0c4a35;--pcb2:#0a3d2c;--trace:#17694c;--silk:#eef5ea;--gold:#e2b84a;--ink:#141614;--red:#e5533d;--dim:#a9cbbb}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;color:var(--silk);font:16px/1.45 ui-monospace,"JetBrains Mono","DejaVu Sans Mono",monospace;
+ background:var(--pcb);background-image:
+ linear-gradient(90deg,transparent 47px,var(--pcb2) 47px 49px,transparent 49px),linear-gradient(transparent 47px,var(--pcb2) 47px 49px,transparent 49px);background-size:96px 96px}
+main{max-width:980px;margin:0 auto;padding:28px 20px 48px;display:grid;grid-template-columns:320px 1fr;gap:36px;align-items:start}
+header{grid-column:1/-1}
+h1{margin:0;font-size:34px;letter-spacing:-.02em}
+header p{margin:4px 0 0;color:var(--dim)}
+/* the hero: a buzzer with a face */
+.stage{position:sticky;top:20px;text-align:center}
+svg{width:100%;height:auto;display:block;overflow:visible}
+#head{transform-origin:160px 160px}
+.talk #head{animation:shake .12s infinite alternate}
+@keyframes shake{from{transform:rotate(-.7deg)}to{transform:rotate(.7deg) translateY(-1px)}}
+.lid{transform:scaleY(0);transform-box:fill-box;transform-origin:top;animation:blink 5s infinite}
+@keyframes blink{0%,95%,100%{transform:scaleY(0)}97%{transform:scaleY(1)}}
+.think .pupil{transform:translate(4px,-7px)}
+.pupil{transition:transform .2s}
+#waves path{opacity:0}
+.talk #waves path{animation:wave .7s infinite}
+.talk #waves path:nth-child(even){animation-delay:.2s}
+@keyframes wave{30%{opacity:.9}100%{opacity:0}}
+#bubble{min-height:52px;margin:6px 0 0;color:var(--dim);overflow-wrap:anywhere}
+.err #bubble{color:#ffb3a6}
+/* controls */
+textarea{width:100%;min-height:128px;resize:vertical;padding:14px;border:2px solid var(--gold);border-radius:6px;background:var(--ink);color:var(--silk);font:inherit;font-size:18px}
+:focus-visible{outline:3px solid var(--silk);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
+button{font:inherit;color:var(--silk);background:var(--pcb2);border:2px solid var(--trace);border-radius:6px;padding:9px 14px;cursor:pointer}
+button:hover{border-color:var(--gold)}
+button:active{transform:translateY(1px)}
+#say{background:var(--gold);border-color:var(--gold);color:var(--ink);font-weight:700;font-size:18px;padding:11px 24px}
+#stop{border-color:var(--red)}
+.live #live{background:var(--red);border-color:var(--red)}
+.knobs{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px 24px;margin-top:22px;padding:16px;background:var(--pcb2);border-radius:6px}
+.knobs label{display:block}
+.knobs output{float:right;color:var(--gold)}
+input[type=range]{width:100%;accent-color:var(--gold);margin:8px 0 0}
+select{width:100%;font:inherit;color:var(--silk);background:var(--ink);border:2px solid var(--trace);border-radius:6px;padding:7px;margin-top:4px}
+h2{font-size:16px;margin:26px 0 0;color:var(--dim);font-weight:400}
+#phrases button{text-align:left}
+@media(max-width:760px){main{grid-template-columns:1fr;gap:20px}.stage{position:static;max-width:240px;margin:0 auto}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+</head>
+<body>
+<main id="app">
+<header><h1>Говорілка</h1><p>Пищик материнки, який 20 років мовчав, а тепер його не заткнути</p></header>
+
+<section class="stage" aria-hidden="true">
+<svg viewBox="0 0 320 330">
+  <g stroke="#e2b84a" stroke-width="5" fill="none"><path d="M125 285v45M195 285v45"/></g>
+  <g id="waves" stroke="#eef5ea" stroke-width="5" fill="none" stroke-linecap="round">
+    <path d="M22 130q-14 30 0 60"/><path d="M4 115q-22 45 0 90"/><path d="M298 130q14 30 0 60"/><path d="M316 115q22 45 0 90"/></g>
+  <g id="head">
+    <path d="M36 160v24a124 112 0 0 0 248 0v-24z" fill="#0b0c0b"/>
+    <circle cx="160" cy="160" r="124" fill="#1d201e"/><circle cx="160" cy="160" r="112" fill="#242826"/>
+    <g fill="#f5f7ef"><circle cx="112" cy="118" r="25"/><circle cx="208" cy="118" r="25"/></g>
+    <g class="pupil" id="pupils" fill="#111"><circle cx="112" cy="122" r="11"/><circle cx="208" cy="122" r="11"/></g>
+    <g class="lid" fill="#242826"><path d="M85 91h54v54h-54zM181 91h54v54h-54z"/></g>
+    <ellipse id="mouth" cx="160" cy="200" rx="22" ry="7" fill="#000" stroke="#5c635f" stroke-width="5"/>
+    <text x="232" y="196" fill="#8b948f" font-size="30" font-family="monospace">+</text>
+    <g transform="rotate(-9 160 62)"><rect x="96" y="48" width="128" height="27" fill="#f1ead2"/>
+      <text x="160" y="60" text-anchor="middle" font-size="9.5" fill="#333" font-family="monospace">ЗНЯТИ НАКЛЕЙКУ</text>
+      <text x="160" y="71" text-anchor="middle" font-size="9.5" fill="#333" font-family="monospace">ПІСЛЯ ПРАННЯ</text></g>
+  </g>
+</svg>
+<p id="bubble"></p>
+</section>
+
+<section>
+  <textarea id="text" maxlength="1000" aria-label="Що сказати" autofocus>Привіт. Я таблетка за вісім гривень, і мені є що сказати</textarea>
+  <div class="row">
+    <button id="say" title="Ctrl+Enter">Сказати</button>
+    <button id="stop" title="Esc">Заткнути</button>
+    <button id="random">Ляпнути дурницю</button>
+    <button id="live" title="Пищик повторює все, що грає комп">Повторювати за компом</button>
+  </div>
+  <div class="knobs">
+    <label>Хто говорить<select id="voice"><option value="tetiana">Тетяна</option><option value="mykyta">Микита</option><option value="lada">Лада</option><option value="robot">Праска (робот)</option></select></label>
+    <label>Куди<select id="out"><option value="beeper">У пищик</option><option value="headphones">У навушники, щоб не будити</option></select></label>
+    <label>Швидкість<output id="speedv"></output><input id="speed" type="range" min=".5" max="1.8" step=".1" value="1"></label>
+    <label>Нахабність<output id="gainv"></output><input id="gain" type="range" min="1" max="16" step="1" value="4"></label>
+  </div>
+  <h2>Готові заяви</h2>
+  <div class="row" id="phrases"></div>
+</section>
+</main>
+<script>
+const TOKEN="%TOKEN%",$=id=>document.getElementById(id),app=$("app"),mouth=$("mouth");
+const PHRASES={
+ "Скарга":"Шановні, мене розбудили. Двадцять років тиші, і заради чого?",
+ "Прогноз":"Прогноз погоди в системнику. Сорок один градус, місцями пил, подекуди кіт",
+ "Оголошення":"Увага. Знайдено оперативну пам'ять. Хто загубив, зверніться до сусіднього слота",
+ "Заповіт":"Мій спадок такий. Корпус на рюкзак, нанди в добрі руки, контролер у пекло",
+ "Метро":"Обережно, двері зачиняються. Наступна станція: синій екран",
+ "Коза":"Мій процесор каже ме-е-е. Я не знаю, що з цим робити",
+ "Лікар":"Лікар сказав, що в мене нуль відсотків. Я сказав: зате стабільно",
+ "Класика":"Іди нахуй"};
+const WHO=["Сусідський роутер","Драйвер принтера","Кіт системного адміністратора","Останній вінчестер","Блок живлення","Твій холодильник","Старий флопік з дев'яносто восьмого","Майстер оновлення вінди"],
+ DID=["з'їв","урочисто відкрив","вкрав","одружив","посолив","перевстановив","загубив у підвалі","продав за горіхи"],
+ WHAT=["мою єдину ноту","тридцять три запасні блоки","чужий вайфай","три кілограми пікселів","кнопку еф п'ять","твою історію браузера","сорок метрів крученої пари","совість"],
+ END=["І йому за це нічого не буде","Поліція розводить кулерами","Просимо без паніки","Я все бачив, але в мене одна дірка","Так і живемо","Перезавантаження не допоможе","Свідок під захистом"];
+const pick=a=>a[Math.random()*a.length|0];
+let run=0,timer,mode=null;
+const show=(cls,msg)=>{app.className=cls;if(msg!==undefined)$("bubble").textContent=msg};
+const open=v=>{mouth.setAttribute("ry",7+v*30);mouth.setAttribute("rx",22+v*8)};
+function quiet(){clearInterval(timer);mode=null;open(0);show("")}
+async function call(path,body={}){
+ const r=await fetch(path,{method:"POST",headers:{"X-Token":TOKEN,"Content-Type":"application/json"},body:JSON.stringify(body)});
+ const j=await r.json();if(!r.ok)throw new Error(j.error);return j}
+function fail(e){quiet();show("err",e.message==="Failed to fetch"?"Сервер помер. Запусти ./govorylka.sh":e.message)}
+async function say(){
+ const me=++run;clearInterval(timer);mode=null;open(0);show("think","Думає, що сказати");
+ try{const r=await call("/say",{text:$("text").value,voice:$("voice").value,speed:$("speed").value,gain:$("gain").value,out:$("out").value});
+  if(me!==run||!r.said)return;
+  show("talk",r.said);const t0=performance.now();
+  timer=setInterval(()=>{const i=(performance.now()-t0)/40|0;i<r.mouth.length?open(r.mouth[i]):quiet()},40)
+ }catch(e){if(me===run)fail(e)}}
+async function stop(){run++;quiet();$("bubble").textContent="Образився";try{await call("/stop")}catch(e){fail(e)}}
+async function live(){
+ if(mode==="live")return stop();
+ const me=++run;clearInterval(timer);
+ try{await call("/live",{gain:$("gain").value});if(me!==run)return;mode="live";show("talk live","Підслуховує і повторює");
+  timer=setInterval(()=>open(Math.random()*.8),90)}catch(e){if(me===run)fail(e)}}
+setInterval(async()=>{if(mode!=="live")return;try{const s=await(await fetch("/state")).json();if(mode==="live"&&s.busy!=="live"){quiet();$("bubble").textContent="Замовк"}}catch(e){fail(e)}},2000);
+$("say").onclick=say;$("stop").onclick=stop;$("live").onclick=live;
+$("random").onclick=()=>{$("text").value=`${pick(WHO)} ${pick(DID)} ${pick(WHAT)}. ${pick(END)}`;say()};
+for(const[k,v]of Object.entries(PHRASES)){const b=document.createElement("button");b.textContent=k;b.title=v;b.onclick=()=>{$("text").value=v;say()};$("phrases").append(b)}
+const GAIN=g=>g<3?"ввічливий":g<7?"нормальний":g<12?"базарний":"сусіди плачуть";
+const knobs=()=>{$("speedv").textContent=(+$("speed").value).toFixed(1)+"×";$("gainv").textContent=GAIN(+$("gain").value)};
+$("speed").oninput=$("gain").oninput=knobs;knobs();
+addEventListener("keydown",e=>{if(e.key==="Enter"&&(e.ctrlKey||e.metaKey)){e.preventDefault();say()}if(e.key==="Escape")stop()});
+addEventListener("pointermove",e=>{if(app.className==="think")return;const r=$("head").getBoundingClientRect(),x=e.clientX-r.x-r.width/2,y=e.clientY-r.y-r.height/3,d=Math.hypot(x,y)||1,k=Math.min(9,d/20);
+ $("pupils").style.transform=`translate(${x/d*k}px,${y/d*k}px)`});
+</script>
+</body>
+</html>
