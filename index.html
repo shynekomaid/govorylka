@@ -95,7 +95,7 @@ h2{font-size:16px;margin:26px 0 0;color:var(--dim);font-weight:400}
     <label>Мелодія для співу<select id="tune"></select></label>
     <label>Чим грати<select id="out"><option value="beeper">Пищик, смарт: трюк з мамкою</option><option value="driver">Пищик, звичайний біп</option><option value="headphones">Навушники, щоб не будити</option></select></label>
     <label>Швидкість<output id="speedv"></output><input id="speed" type="range" min=".5" max="1.8" step=".1" value="1"></label>
-    <label>Нахабність<output id="gainv"></output><input id="gain" type="range" min="1" max="16" step="1" value="4"></label>
+    <label>Нахабність<output id="gainv"></output><input id="gain" type="range" min="1" max="10" step="1" value="5"></label>
   </div>
   <p id="bare" hidden>Звичайний біп грає лише ноти: концерт і підспівування. Щоб говорив, вибери смарт.</p>
   <div id="concert" hidden>
@@ -154,9 +154,10 @@ for(const[k,name]of Object.entries(TUNES)){
  $("tune").append(new Option(name,k));
  const b=document.createElement("button");b.textContent="♫ "+name;b.onclick=()=>play(k);$("tunes").append(b)}
 $("concert").hidden=!Object.keys(TUNES).length;
-const GAIN=g=>g<3?"ввічливий":g<7?"нормальний":g<12?"базарний":"сусіди плачуть";
+const GAIN=g=>["шепоче","соромиться","ввічливий","спокійний","нормальний","бадьорий","базарний","нахабний","сусіди плачуть","ПРОКЛЯТТЯ"][g-1];
 const knobs=()=>{const bare=$("out").value==="driver";for(const id of["say","sing","random","voice","tune","gain"])$(id).disabled=bare;for(const b of $("phrases").children)b.disabled=bare;$("bare").hidden=!bare;$("speedv").textContent=(+$("speed").value).toFixed(1)+"×";$("gainv").textContent=GAIN(+$("gain").value)};
 $("speed").oninput=$("gain").oninput=$("out").onchange=knobs;knobs();
+$("gain").onchange=()=>{if(mode==="live"){mode=null;live()}};
 addEventListener("keydown",e=>{if(e.key==="Enter"&&(e.ctrlKey||e.metaKey)){e.preventDefault();if(!$("say").disabled)say()}if(e.key==="Escape")stop()});
 addEventListener("pointermove",e=>{if(app.className==="think")return;const r=$("head").getBoundingClientRect(),x=e.clientX-r.x-r.width/2,y=e.clientY-r.y-r.height/3,d=Math.hypot(x,y)||1,k=Math.min(9,d/20);
  $("pupils").style.transform=`translate(${x/d*k}px,${y/d*k}px)`});

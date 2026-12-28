@@ -5,6 +5,7 @@
  *   options:  --live      a live source: keep about 0.15 s in stock and never lag behind
  *             --gain N    loudness, default 4; more = louder but rougher, less = cleaner
  *             BEEPER_VOLUME=0.6 in the environment makes it softer (0..1)
+ *             BEEPER_CRUSH=5 flattens the wave: much louder and dirtier (0 = off .. 20)
  *             --dry FILE  no hardware, no root: writes what the beeper would get
  *
  * The timer chip that drives the beeper (PIT channel 2) makes one short pulse for each
@@ -75,7 +76,7 @@ static biquad design(char kind, double hz, double q, double db) {   /* h, l = pa
  * keep peaks down with a look-ahead limiter: loud without the rasp of clipping. */
 #define AHEAD 48                   /* 3 ms */
 static double drive = 4;
-static double volume = 1;
+static double volume = 1, crush = 0;
 static double shape(double x) {
     static biquad hp, lp, mid; static int ready, at;
     static double env, gain = 1, line[AHEAD];
@@ -91,6 +92,7 @@ static double shape(double x) {
     gain += (want - gain) * (want < gain ? 0.12 : 0.002);
     out *= gain;
     out = out > 1 ? 1 : out < -1 ? -1 : out;
+    if (crush > 0) out = tanh(crush * out) / tanh(crush);  /* towards a square wave: the loudest there is */
     return out * volume;
 }
 
@@ -118,6 +120,7 @@ int main(int argc, char **argv) {
     }
     const char *vol = getenv("BEEPER_VOLUME");
     if (vol && atof(vol) > 0) volume = fmin(atof(vol), 1);
+    if ((vol = getenv("BEEPER_CRUSH")) && atof(vol) > 0) crush = fmin(atof(vol), 20);
     struct sigaction sa = {.sa_handler = on_signal};
     sigaction(SIGINT, &sa, NULL); sigaction(SIGTERM, &sa, NULL); sigaction(SIGHUP, &sa, NULL);
     fcntl(0, F_SETFL, fcntl(0, F_GETFL) | O_NONBLOCK);

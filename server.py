@@ -31,6 +31,10 @@ def concert(tune, speed, drums):
     return music.play(tune, speed, drums).tobytes()
 
 
+# the "impudence" knob, 1..10: first real volume, then flattening the wave, which is louder than loud
+KNOB = [(.08, 0), (.16, 0), (.3, 0), (.55, 0), (1, 0), (1, 1.5), (1, 3), (1, 5), (1, 9), (1, 20)]
+
+
 def check_driver():
     if not os.path.exists(DEVICE):
         raise RuntimeError("Нема драйвера пищика. Спробуй: sudo modprobe pcspkr")
@@ -82,13 +86,15 @@ class Talker:
 
     def play(self, what, source, gain, out, live=False):
         """source: bytes to say or a running process to repeat."""
-        cmd = [str(HERE / "beeper"), "--gain", str(gain)] + (["--live"] if live else [])
+        cmd = [str(HERE / "beeper")] + (["--live"] if live else [])
+        volume, crush = KNOB[round(gain) - 1]
+        env = os.environ | {"BEEPER_VOLUME": str(volume), "BEEPER_CRUSH": str(crush)}
         piped = source.stdout if live else subprocess.PIPE
         procs = [source] if live else []
         if out == "beeper":
-            p = subprocess.Popen(cmd, stdin=piped, stderr=subprocess.PIPE)
+            p = subprocess.Popen(cmd, stdin=piped, stderr=subprocess.PIPE, env=env)
         else:       # the same sound chain, but into headphones
-            p = subprocess.Popen(cmd + ["--dry", "/dev/stdout"], stdin=piped, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            p = subprocess.Popen(cmd + ["--dry", "/dev/stdout"], stdin=piped, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
             procs.append(subprocess.Popen(["paplay", "--raw", "--volume=65536", f"--rate={OUT_RATE}", "--format=s16le", "--channels=1"],
                                           stdin=p.stdout))
             p.stdout.close()
@@ -226,7 +232,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(403, {"error": "Не твій пищик. Онови сторінку"})
         try:
             q = json.loads(self.rfile.read(size) or b"{}")
-            gain = clamp(q.get("gain"), .5, 16, 4)
+            gain = clamp(q.get("gain"), 1, 10, 5)
             out = q.get("out") if q.get("out") in OUTS else "beeper"
             if self.path == "/music":
                 return self.reply(200, talker.concert(str(q.get("tune")), clamp(q.get("speed"), .5, 2, 1),
