@@ -16,7 +16,11 @@ header{grid-column:1/-1}
 h1{margin:0;font-size:34px;letter-spacing:-.02em}
 header p{margin:4px 0 0;color:var(--dim)}
 /* the hero: a buzzer with a face */
-.stage{position:sticky;top:20px;text-align:center}
+.stage{position:sticky;top:12px;text-align:center}
+.stage svg{max-width:250px;margin:0 auto}
+.stage .knobs{text-align:left;grid-template-columns:1fr;gap:12px;margin-top:14px;padding:12px 14px}
+.stage p{margin-top:2px}
+#stop{width:100%;padding:12px;font-weight:700}
 svg{width:100%;height:auto;display:block;overflow:visible}
 #head{transform-origin:160px 160px}
 .talk #head{animation:shake .12s infinite alternate}
@@ -39,9 +43,9 @@ button{font:inherit;color:var(--silk);background:var(--pcb2);border:2px solid va
 button:hover{border-color:var(--gold)}
 button:disabled,select:disabled,input:disabled{opacity:.4;cursor:not-allowed}
 button:disabled:hover{border-color:var(--trace)}
-#bare{margin:16px 0 0;color:var(--gold)}
+#bare{margin:0;color:var(--gold)}
 button:active{transform:translateY(1px)}
-#say{background:var(--gold);border-color:var(--gold);color:var(--ink);font-weight:700;font-size:18px;padding:11px 24px}
+#say,.main{background:var(--gold);border-color:var(--gold);color:var(--ink);font-weight:700;font-size:18px;padding:11px 24px}
 #sing{border-color:var(--gold);color:var(--gold);font-weight:700;font-size:18px}
 #stop{border-color:var(--red)}
 .live #live{background:var(--red);border-color:var(--red)}
@@ -51,8 +55,25 @@ button:active{transform:translateY(1px)}
 input[type=range]{width:100%;accent-color:var(--gold);margin:8px 0 0}
 select{width:100%;font:inherit;color:var(--silk);background:var(--ink);border:2px solid var(--trace);border-radius:6px;padding:7px;margin-top:4px}
 h2{font-size:16px;margin:26px 0 0;color:var(--dim);font-weight:400}
-#concert select{width:auto;padding:4px 7px;margin:0 0 0 14px}
-@media(max-width:760px){main{grid-template-columns:1fr;gap:20px}.stage{position:static;max-width:240px;margin:0 auto}}
+.tabs{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:18px;border-bottom:2px solid var(--gold)}
+.tabs button{border:0;border-radius:6px 6px 0 0;background:none;color:var(--dim);padding:9px 13px}
+.tabs button[aria-selected=true]{background:var(--gold);color:var(--ink);font-weight:700}
+.note{color:var(--dim);font-size:14px}
+ol.note{padding-left:20px}
+.lead{margin:0 0 14px}
+input[type=text],input[type=time]{width:100%;font:inherit;color:var(--silk);background:var(--ink);border:2px solid var(--trace);border-radius:6px;padding:8px 10px;margin-top:4px;color-scheme:dark}
+input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
+.button{background:var(--pcb2);border:2px solid var(--trace);border-radius:6px;padding:9px 14px;cursor:pointer}
+.button:hover,.button:focus-within{border-color:var(--gold)}
+#pic{display:block;width:100%;max-width:480px;border:2px solid var(--gold);border-radius:6px;background:#000}
+#armed{font-size:20px;color:var(--gold);min-height:30px}
+#piano{position:relative;height:190px;display:flex;touch-action:none;user-select:none}
+#piano .w{flex:1;background:#f1f3e8;border:1px solid var(--ink);border-radius:0 0 6px 6px;display:flex;align-items:flex-end;justify-content:center;color:#7d837c;font-size:13px;padding-bottom:6px}
+#piano .b{position:absolute;top:0;height:60%;background:var(--ink);border-radius:0 0 5px 5px;z-index:1}
+#piano .on{background:var(--gold)}
+#theremin{position:relative;height:120px;margin-top:10px;border:2px solid var(--trace);border-radius:6px;background:linear-gradient(90deg,var(--ink),var(--trace));display:grid;place-items:center;color:var(--dim);touch-action:none;cursor:crosshair;user-select:none;text-align:center}
+#theremin.on{border-color:var(--gold)}
+@media(max-width:760px){main{grid-template-columns:1fr;gap:20px}.stage{position:static}.stage svg{max-width:190px}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important}}
 </style>
 </head>
@@ -60,8 +81,8 @@ h2{font-size:16px;margin:26px 0 0;color:var(--dim);font-weight:400}
 <main id="app">
 <header><h1>Говорілка</h1><p>Пищик материнки, який 20 років мовчав, а тепер його не заткнути</p></header>
 
-<section class="stage" aria-hidden="true">
-<svg viewBox="0 0 320 330">
+<section class="stage">
+<svg aria-hidden="true" viewBox="0 0 320 330">
   <g stroke="#e2b84a" stroke-width="5" fill="none"><path d="M125 285v45M195 285v45"/></g>
   <g id="waves" stroke="#eef5ea" stroke-width="5" fill="none" stroke-linecap="round">
     <path d="M22 130q-14 30 0 60"/><path d="M4 115q-22 45 0 90"/><path d="M298 130q14 30 0 60"/><path d="M316 115q22 45 0 90"/></g>
@@ -78,32 +99,72 @@ h2{font-size:16px;margin:26px 0 0;color:var(--dim);font-weight:400}
       <text x="160" y="71" text-anchor="middle" font-size="9.5" fill="#333" font-family="monospace">ПІСЛЯ ПРАННЯ</text></g>
   </g>
 </svg>
-<p id="bubble"></p>
+<p id="bubble" role="status"></p>
+<button id="stop" title="Esc">Заткнути</button>
+<div class="knobs">
+  <label>Чим грати<select id="out"><option value="beeper">Смарт: трюк з мамкою</option><option value="driver">Звичайний біп</option><option value="headphones">Навушники</option></select></label>
+  <label>Нахабність<output id="gainv"></output><input id="gain" type="range" min="1" max="10" step="1" value="5"></label>
+  <label>Швидкість<output id="speedv"></output><input id="speed" type="range" min=".5" max="1.8" step=".1" value="1"></label>
+  <p id="bare" hidden>Звичайний біп грає лише ноти. Щоб говорив, вибери смарт.</p>
+  <button id="sweep" class="voice" title="Гуде вгору і вниз: соваєш пищик по корпусу і слухаєш, де гучніше">Де краще притулити?</button>
+</div>
 </section>
 
 <section>
-  <textarea id="text" maxlength="1000" aria-label="Що сказати" autofocus>Привіт. Я таблетка за вісім гривень, і мені є що сказати</textarea>
-  <div class="row">
-    <button id="say" title="Ctrl+Enter">Сказати</button>
-    <button id="sing">♪ Заспівати</button>
-    <button id="stop" title="Esc">Заткнути</button>
-    <button id="random">Ляпнути дурницю</button>
-    <button id="live" title="Пищик повторює все, що грає комп">Повторювати за компом</button>
+  <div class="tabs" role="tablist"></div>
+
+  <div class="tab" data-name="Говорити">
+    <textarea id="text" maxlength="1000" aria-label="Що сказати">Привіт. Я таблетка за вісім гривень, і мені є що сказати</textarea>
+    <div class="row">
+      <button id="say" class="voice" title="Ctrl+Enter">Сказати</button>
+      <button id="sing" class="voice">♪ Заспівати</button>
+      <button id="random" class="voice">Ляпнути дурницю</button>
+      <button id="live">Повторювати за компом</button>
+    </div>
+    <div class="knobs">
+      <label>Хто говорить<select id="voice" class="voice"><option value="tetiana">Тетяна</option><option value="mykyta">Микита</option><option value="lada">Лада</option><option value="robot">Праска (робот)</option></select></label>
+      <label>Мелодія для співу<select id="tune" class="voice"></select></label>
+      <label>Співає<select id="band" class="voice"><option value="1">з гуртом</option><option value="">сам, без музики</option></select></label>
+    </div>
+    <h2>Готові заяви</h2>
+    <div class="row" id="phrases"></div>
   </div>
-  <div class="knobs">
-    <label>Хто говорить<select id="voice"><option value="tetiana">Тетяна</option><option value="mykyta">Микита</option><option value="lada">Лада</option><option value="robot">Праска (робот)</option></select></label>
-    <label>Мелодія для співу<select id="tune"></select></label>
-    <label>Чим грати<select id="out"><option value="beeper">Пищик, смарт: трюк з мамкою</option><option value="driver">Пищик, звичайний біп</option><option value="headphones">Навушники, щоб не будити</option></select></label>
-    <label>Швидкість<output id="speedv"></output><input id="speed" type="range" min=".5" max="1.8" step=".1" value="1"></label>
-    <label>Нахабність<output id="gainv"></output><input id="gain" type="range" min="1" max="10" step="1" value="5"></label>
-  </div>
-  <p id="bare" hidden>Звичайний біп грає лише ноти: концерт і підспівування. Щоб говорив, вибери смарт.</p>
-  <div id="concert" hidden>
-    <h2>Концерт <select id="drums" aria-label="Барабани"><option value="intro">барабани на вступі</option><option value="all">барабани весь час</option><option value="none">без барабанів</option></select></h2>
+
+  <div class="tab" data-name="Концерт">
     <div class="row" id="tunes"></div>
+    <div class="knobs"><label>Барабани<select id="drums"><option value="intro">на вступі</option><option value="all">весь час</option><option value="none">без них</option></select></label></div>
+    <p class="note">Свої пісні: поклади .mid у папку midi і онови сторінку.</p>
   </div>
-  <h2>Готові заяви</h2>
-  <div class="row" id="phrases"></div>
+
+  <div class="tab" data-name="Піаніно">
+    <div id="piano" aria-label="Клавіші"></div>
+    <p class="note">Можна з клавіатури: білі A–;, чорні W E T Y U O P. Z і X міняють октаву.</p>
+    <h2>Терменвокс</h2>
+    <div id="theremin"><span>води тут із натиснутою кнопкою, правіше вище</span></div>
+  </div>
+
+  <div class="tab" data-name="Картинка">
+    <p class="lead">Пищик проспіває картинку, а телефон її намалює. Так передавали фото з космосу.</p>
+    <canvas id="pic" width="320" height="240"></canvas>
+    <div class="row">
+      <button id="send" class="voice main">Передати, 37 секунд</button>
+      <label class="button">Своя картинка<input id="file" type="file" accept="image/*"></label>
+      <button id="face">Моє обличчя</button>
+    </div>
+    <div class="row"><input id="caption" type="text" maxlength="60" aria-label="Підпис на картинці" placeholder="Підпис на картинці"></div>
+    <ol class="note"><li>На телефоні відкрий програму для SSTV, на Android це Robot36.</li><li>Піднеси телефон до пищика впритул і тисни «Передати».</li><li>Сиди тихо й дивись, як малює. Якщо сніжить, додай нахабності до 5.</li></ol>
+  </div>
+
+  <div class="tab" data-name="Будильник">
+    <p class="lead">Кричить із корпуса, навіть якщо навушники вимкнені. З кожним разом нахабніше.</p>
+    <div class="knobs">
+      <label>Коли<input id="when" type="time" value="08:00"></label>
+      <label>Чим<select id="wake"></select></label>
+    </div>
+    <div class="row"><button id="arm" class="main">Завести</button><button id="disarm">Скасувати</button></div>
+    <p id="armed" role="status"></p>
+    <p class="note">Комп має бути ввімкнений і не спати, а Говорілка запущена. Після перезапуску заводь знову. Зупиняється кнопкою «Заткнути».</p>
+  </div>
 </section>
 </main>
 <script>
@@ -131,14 +192,14 @@ async function call(path,body={}){
  const r=await fetch(path,{method:"POST",headers:{"X-Token":TOKEN,"Content-Type":"application/json"},body:JSON.stringify(body)});
  const j=await r.json();if(!r.ok)throw new Error(j.error);return j}
 function fail(e){quiet();show("err",e.message==="Failed to fetch"?"Сервер помер. Запусти ./govorylka.sh":e.message)}
-const say=tune=>perform("/say",tune?"Розспівується":"Думає, що сказати",tune?"♪ ":"",{text:$("text").value,voice:$("voice").value,tune});
+const say=tune=>perform("/say",tune?"Розспівується":"Думає, що сказати",tune?"♪ ":"",{text:$("text").value,voice:$("voice").value,tune,band:!!$("band").value});
 const play=tune=>perform("/music","Прокашлюється","♫ ",{tune,drums:$("drums").value});
-async function perform(path,wait,mark,body){
+async function perform(path,wait,mark,body,during){
  const me=++run;clearInterval(timer);mode=null;open(0);show("think",wait);
  try{const r=await call(path,{...body,speed:$("speed").value,gain:$("gain").value,out:$("out").value});
-  if(me!==run||!r.said)return;
-  show("talk",mark+r.said);const t0=performance.now();
-  timer=setInterval(()=>{const i=(performance.now()-t0)/40|0;i<r.mouth.length?open(r.mouth[i]*(path==="/music"?.3+.7*Math.abs(Math.sin(i*.4)):1)):quiet()},40)
+  if(me!==run||!r.mouth?.length)return;
+  show("talk",during||mark+r.said);const t0=performance.now();
+  timer=setInterval(()=>{const i=(performance.now()-t0)/40|0;i<r.mouth.length?open(r.mouth[i]*(path!=="/say"?.3+.7*Math.abs(Math.sin(i*.4)):1)):quiet()},40)
  }catch(e){if(me===run)fail(e)}}
 async function stop(){run++;quiet();$("bubble").textContent="Образився";try{await call("/stop")}catch(e){fail(e)}}
 async function live(){
@@ -146,19 +207,79 @@ async function live(){
  const me=++run;clearInterval(timer);
  try{await call("/live",{gain:$("gain").value,out:$("out").value});if(me!==run)return;mode="live";show("talk live",$("out").value==="driver"?"Підслуховує і підспівує нотами":"Підслуховує і повторює");
   timer=setInterval(()=>open(Math.random()*.8),90)}catch(e){if(me===run)fail(e)}}
-setInterval(async()=>{if(mode!=="live")return;try{const s=await(await fetch("/state")).json();if(mode==="live"&&s.busy!=="live"){quiet();$("bubble").textContent="Замовк"}}catch(e){fail(e)}},2000);
+let rang=false;
+setInterval(async()=>{try{const s=await(await fetch("/state")).json();
+ $("armed").textContent=s.ringing?"ВСТАВАЙ":s.alarm?"Заведено на "+s.alarm:"";
+ if(s.ringing){rang=true;if(app.className!=="talk"){run++;clearInterval(timer);show("talk","ВСТАВАЙ");timer=setInterval(()=>open(Math.random()),90)}}
+ else if(rang){rang=false;quiet()}
+ if(mode==="live"&&s.busy!=="live"){quiet();$("bubble").textContent="Замовк"}}catch(e){if(mode)fail(e)}},2000);
 $("say").onclick=()=>say();$("sing").onclick=()=>say($("tune").value);$("stop").onclick=stop;$("live").onclick=live;
 $("random").onclick=()=>{$("text").value=`${pick(WHO)} ${pick(DID)} ${pick(WHAT)}. ${pick(END)}`;say()};
 for(const[k,v]of Object.entries(PHRASES)){const b=document.createElement("button");b.textContent=k;b.title=v;b.onclick=()=>{$("text").value=v;say()};$("phrases").append(b)}
 for(const[k,name]of Object.entries(TUNES)){
- $("tune").append(new Option(name,k));
+ $("tune").append(new Option(name,k));$("wake").append(new Option(name+", з барабанами",k));
  const b=document.createElement("button");b.textContent="♫ "+name;b.onclick=()=>play(k);$("tunes").append(b)}
-$("concert").hidden=!Object.keys(TUNES).length;
+$("wake").append(new Option("Словами з вкладки «Говорити»","text"));
+// tabs
+const tabs=[...document.querySelectorAll(".tab")],bar=document.querySelector(".tabs");
+function openTab(n){tabs.forEach((t,i)=>{t.hidden=i!==n;bar.children[i].setAttribute("aria-selected",i===n)});release()}
+tabs.forEach((t,i)=>{const b=document.createElement("button");b.textContent=t.dataset.name;b.setAttribute("role","tab");b.onclick=()=>openTab(i);bar.append(b)});
+// piano and theremin
+const held=new Map();let octave=0,seq=Date.now(),last="",sent=0,late;
+const hz=n=>440*2**((n-69)/12);
+function press(){                      // the set of held notes, at most 40 times a second
+ clearTimeout(late);const wait=sent+25-performance.now();if(wait>0){late=setTimeout(press,wait);return}
+ const v=[...held.values()],glide=held.has("theremin"),notes=glide?[held.get("theremin")]:[...new Set(v)],key=glide+notes.join();
+ if(key===last)return;last=key;sent=performance.now();
+ if(notes.length&&app.className!=="talk"){run++;clearInterval(timer);mode="keys";show("talk",glide?"У-у-у-у":"Музикує")}
+ if(mode==="keys"){open(notes.length?.4+Math.min(.6,notes[0]/2500):0);if(!notes.length)quiet()}
+ call("/keys",{notes,glide,seq:++seq,gain:$("gain").value,out:$("out").value}).catch(fail)}
+function release(){if(held.size){held.clear();document.querySelectorAll("#piano .on").forEach(k=>k.classList.remove("on"));press()}}
+const piano=$("piano"),CODES="KeyA KeyW KeyS KeyE KeyD KeyF KeyT KeyG KeyY KeyH KeyU KeyJ KeyK KeyO KeyL KeyP Semicolon".split(" "),FACE="A W S E D F T G Y H U J K O L P ;".split(" ");
+const WHITE=17,BLACKS=[1,3,6,8,10];let w=0;
+for(let i=0;i<29;i++){const k=document.createElement("div"),black=BLACKS.includes(i%12);k.className=black?"b":"w";k.dataset.n=i;
+ if(black){k.style.left=`calc(${w/WHITE*100}% - 1.7%)`;k.style.width="3.4%"}else{w++;k.textContent=FACE[i]||""}piano.append(k)}
+const note=i=>hz(60+i+12*octave),key=i=>piano.children[i];
+const at=e=>{const k=document.elementFromPoint(e.clientX,e.clientY);return k&&k.parentNode===piano?+k.dataset.n:null};
+const touch={};
+function finger(e,down){const n=down?at(e):null,id="p"+e.pointerId;if(touch[id]===n)return;if(touch[id]!=null)key(touch[id]).classList.remove("on");
+ touch[id]=n;if(n==null)held.delete(id);else{held.set(id,note(n));key(n).classList.add("on")}press()}
+piano.onpointerdown=e=>{e.preventDefault();finger(e,true)};
+addEventListener("pointermove",e=>{if(("p"+e.pointerId)in touch&&e.buttons)finger(e,true)});
+for(const t of["pointerup","pointercancel"])addEventListener(t,e=>{if(("p"+e.pointerId)in touch){finger(e,false);delete touch["p"+e.pointerId]}if(held.delete("theremin")){$("theremin").classList.remove("on");press()}});
+const typing=()=>/^(TEXTAREA|SELECT)$/.test(document.activeElement.tagName)||/^(text|time)$/.test(document.activeElement.type);
+addEventListener("keydown",e=>{if(e.repeat||e.ctrlKey||e.metaKey||e.altKey||tabs[2].hidden||typing())return;const i=CODES.indexOf(e.code);
+ if(i>=0){e.preventDefault();held.set(e.code,note(i));key(i).classList.add("on");press()}
+ if(e.code==="KeyZ")octave=Math.max(-1,octave-1);if(e.code==="KeyX")octave=Math.min(2,octave+1)});
+addEventListener("keyup",e=>{if(held.delete(e.code)){key(CODES.indexOf(e.code)).classList.remove("on");press()}});
+addEventListener("blur",release);
+const ther=$("theremin"),wave=e=>{const q=ther.getBoundingClientRect(),x=Math.min(1,Math.max(0,(e.clientX-q.x)/q.width));held.set("theremin",180*2**(x*4));press()};
+ther.onpointerdown=e=>{e.preventDefault();ther.setPointerCapture(e.pointerId);ther.classList.add("on");wave(e)};
+ther.onpointermove=e=>{if(held.has("theremin"))wave(e)};
+// picture
+const pic=$("pic").getContext("2d",{willReadFrequently:true});let photo=null;
+function draw(){pic.fillStyle="#0c4a35";pic.fillRect(0,0,320,240);
+ if(photo){const k=Math.max(320/photo.width,240/photo.height),a=photo.width*k,b=photo.height*k;pic.drawImage(photo,(320-a)/2,(240-b)/2,a,b)}
+ const t=$("caption").value.trim();if(!t)return;
+ let size=34;do pic.font=`bold ${size--}px sans-serif`;while(pic.measureText(t).width>300&&size>10);
+ pic.textAlign="center";pic.lineWidth=6;pic.lineJoin="round";pic.strokeStyle="#000";pic.fillStyle="#fff";pic.strokeText(t,160,226);pic.fillText(t,160,226)}
+function useFace(){const c=document.querySelector(".stage svg").cloneNode(true);c.setAttribute("xmlns","http://www.w3.org/2000/svg");c.setAttribute("viewBox","-73 -5 466 350");c.setAttribute("width",640);c.setAttribute("height",480);
+ c.querySelector(".lid").remove();c.querySelector("#waves").remove();
+ const i=new Image;i.onload=()=>{photo=i;draw()};i.src="data:image/svg+xml,"+encodeURIComponent(new XMLSerializer().serializeToString(c))}
+$("face").onclick=useFace;useFace();$("caption").oninput=draw;
+$("file").onchange=async e=>{const f=e.target.files[0];if(!f)return;try{photo=await createImageBitmap(f);draw()}catch{show("err","Це не картинка")}e.target.value=""};
+$("send").onclick=()=>{const d=pic.getImageData(0,0,320,240).data;let s="";for(let i=0;i<d.length;i+=4)s+=String.fromCharCode(d[i],d[i+1],d[i+2]);
+ perform("/picture","Розводить фарби","",{rgb:btoa(s)},"Малює. Не дихай 37 секунд")};
+$("sweep").onclick=()=>perform("/sweep","Прокашлюється","",{},"Совай мене по корпусу і слухай, де гучніше");
+// alarm
+const alarm=at=>call("/alarm",{at,tune:$("wake").value,text:$("wake").value==="text"?$("text").value:"",voice:$("voice").value}).then(()=>{$("armed").textContent=at?"Заведено на "+at:"Скасовано"}).catch(fail);
+$("arm").onclick=()=>{if($("when").value)alarm($("when").value)};$("disarm").onclick=()=>alarm(null);
+openTab(0);
 const GAIN=g=>["шепоче","соромиться","ввічливий","спокійний","нормальний","бадьорий","базарний","нахабний","сусіди плачуть","ПРОКЛЯТТЯ"][g-1];
-const knobs=()=>{const bare=$("out").value==="driver";for(const id of["say","sing","random","voice","tune","gain"])$(id).disabled=bare;for(const b of $("phrases").children)b.disabled=bare;$("bare").hidden=!bare;$("speedv").textContent=(+$("speed").value).toFixed(1)+"×";$("gainv").textContent=GAIN(+$("gain").value)};
+const knobs=()=>{const bare=$("out").value==="driver";for(const b of document.querySelectorAll(".voice,#gain,#phrases button"))b.disabled=bare;$("bare").hidden=!bare;$("speedv").textContent=(+$("speed").value).toFixed(1)+"×";$("gainv").textContent=GAIN(+$("gain").value)};
 $("speed").oninput=$("gain").oninput=$("out").onchange=knobs;knobs();
 $("gain").onchange=()=>{if(mode==="live"){mode=null;live()}};
-addEventListener("keydown",e=>{if(e.key==="Enter"&&(e.ctrlKey||e.metaKey)){e.preventDefault();if(!$("say").disabled)say()}if(e.key==="Escape")stop()});
+addEventListener("keydown",e=>{if(e.key==="Enter"&&(e.ctrlKey||e.metaKey)){e.preventDefault();if(!tabs[0].hidden&&!$("say").disabled)say()}if(e.key==="Escape")stop()});
 addEventListener("pointermove",e=>{if(app.className==="think")return;const r=$("head").getBoundingClientRect(),x=e.clientX-r.x-r.width/2,y=e.clientY-r.y-r.height/3,d=Math.hypot(x,y)||1,k=Math.min(9,d/20);
  $("pupils").style.transform=`translate(${x/d*k}px,${y/d*k}px)`});
 </script>

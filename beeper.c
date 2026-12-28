@@ -6,6 +6,7 @@
  *             --gain N    loudness, default 4; more = louder but rougher, less = cleaner
  *             BEEPER_VOLUME=0.6 in the environment makes it softer (0..1)
  *             BEEPER_CRUSH=5 flattens the wave: much louder and dirtier (0 = off .. 20)
+ *             BEEPER_STOCK=30 keeps 30 ms in stock instead of 150: quicker answer for a piano
  *             --dry FILE  no hardware, no root: writes what the beeper would get
  *
  * The timer chip that drives the beeper (PIT channel 2) makes one short pulse for each
@@ -134,17 +135,18 @@ int main(int argc, char **argv) {
     }
 
     const double period = TOP / PIT, step = RATE * period;
-    const double stock = RATE * 0.15;
+    const char *ms = getenv("BEEPER_STOCK");
+    const double stock = RATE * (ms && atof(ms) >= 10 ? fmin(atof(ms), 500) / 1000 : 0.15);
     uint64_t tail = 0, played = 0, late = 0, gaps = 0;
     double pos = 0, a = 0, b = 0, e1 = 0, e2 = 0, next, speed = 1;
     int filling = 0;
     /* start with a little in stock, so a live source does not stutter */
-    while (!stop && !eof && head < RATE * 0.15) {
+    while (!stop && !eof && head < stock) {
         struct pollfd p = {0, POLLIN, 0}; poll(&p, 1, 100); fill(tail);
     }
     next = now();
     while (!stop) {
-        if ((played & 63) == 0) {
+        if ((played & 31) == 0) {
             fill(tail);
             if (live) {
                 double have = head - tail;

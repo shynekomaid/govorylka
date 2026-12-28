@@ -213,25 +213,104 @@ def check(tune):
 
 
 def melody(tune, speed, octave):
-    """For singing: [(hz, seconds)], hz 0 = rest."""
+    """For singing: [(hz, seconds)] with hz 0 = rest, and where each note is in the tune (seconds)."""
     check(tune)
+    out, where = [], []
     if tune in TUNES:
         bpm, _, text = TUNES["anthem-simple" if tune == "anthem" else tune]
         octave -= tune == "shchedryk"                                  # written an octave higher
-        return [(hertz(max(n) + 12 * octave) if n else 0, length * 15 / bpm / speed) for n, length in parse(text)]
+        at = 0
+        for n, length in parse(text):
+            out.append((hertz(max(n) + 12 * octave) if n else 0, length * 15 / bpm / speed)); where.append(at)
+            at += length * 15 / bpm
+        return out, where
     notes = midi_part(tune)
     middle = np.median([n for *_, n in notes])
     shift = 12 * round((72 + 12 * octave - middle) / 12)            # into the singer's range
-    out = []
     for i, (a, b, n) in enumerate(notes):
         after = notes[i + 1][0] if i + 1 < len(notes) else b
         if after - a < .03:                                         # chords: keep one note
             continue
         rest = after - b
-        out.append((hertz(n + shift), (after - a if rest < .15 else b - a) / speed))
+        out.append((hertz(n + shift), (after - a if rest < .15 else b - a) / speed)); where.append(a)
         if rest >= .15:
-            out.append((0, min(rest, .6) / speed))                  # nobody waits for a guitar solo
-    return out
+            out.append((0, min(rest, .6) / speed)); where.append(b)  # nobody waits for a guitar solo
+    return out, where
+
+
+# the band behind the singer: how many sixteenths a chord lasts, then the chords
+BACKING = {
+    "anthem": (8, f"{VERSE_CHORDS} {CHORUS_CHORDS} {CHORUS_CHORDS}"),
+    "joy": (16, "C G C G C G C C"),
+    "shchedryk": (12, "Gm F Eb D"),
+    "korobeiniki": (16, "E Am E Am Dm C E Am"),
+    "funeral": (16, "Bbm"),
+}
+ROOTS = {"C": 0, "D": 2, "Eb": 3, "E": 4, "F": 5, "G": 7, "A": 9, "Bb": 10}
+
+
+def backing(tune):
+    """-> [(start, end, note, loudness)], [(time, "K" | "S" | "H")] in seconds of the tune"""
+    if tune not in TUNES:
+        _, which, name = tune.split(":", 2)
+        parts = read_midi(MIDI_DIR / name)
+        main = lead(parts) if which == "lead" else highest(parts)
+        others = [p for p in parts if p is not main and not p["drums"]]
+        notes = [(a, b, n if n >= 48 else n + 12, 1.2 / max(3, len(others))) for p in others for a, b, n in p["notes"]]
+        return notes, [(a, "K" if n in (35, 36) else "S" if 37 <= n <= 40 else "H")
+                       for p in parts if p["drums"] for a, _, n in p["notes"]]
+    tune = tune.removesuffix("-simple")
+    bpm, _, text = TUNES["anthem-simple" if tune == "anthem" else tune]
+    unit, (span, chords) = 15 / bpm, BACKING[tune]
+    chords, total, notes = chords.split(), sum(n for _, n in parse(text)), []
+    for i in range(int(np.ceil(total / span))):
+        name = chords[i % len(chords)]
+        root = 48 + ROOTS[name.rstrip("m")]
+        third = root + (15 if name.endswith("m") else 16)
+        for k in range(0, span, 4):                                 # oom-pah: bass, then the chord
+            for n, loud in [(root, .7)] if k % 8 == 0 else [(root + 12, .35), (third, .35), (root + 19, .35)]:
+                notes.append(((i * span + k) * unit, (i * span + k + 3) * unit, n, loud))
+    return notes, [(n * unit, c) for n, c in drum_hits(tune, 0, total)]
+
+
+def band(tune, clock, where, speed, seconds):
+    """The backing, note by note in step with the singer. -> floats at RATE, about -1..1"""
+    notes, hits = backing(tune)
+    y, noise = np.zeros(int(seconds * RATE) + RATE), np.random.default_rng(1)
+    starts, hit_at = np.array([n[0] for n in notes]), np.array([h[0] for h in hits])
+    order, hit_order = np.argsort(starts, kind="stable"), np.argsort(hit_at, kind="stable")
+    starts, hit_at = starts[order], hit_at[hit_order]
+    for j, (k, t) in enumerate(clock):
+        a = where[k % len(where)] - 1e-6
+        until = clock[j + 1][1] if j + 1 < len(clock) else seconds - .4
+        b = a + (until - t) * speed
+        if (k + 1) % len(where):
+            b = min(b, where[(k + 1) % len(where)] - 1e-6)
+        for m in order[np.searchsorted(starts, a):np.searchsorted(starts, b)]:
+            s, e, n, loud = notes[m]
+            i, size = int((t + (s - a) / speed) * RATE), max(300, int((e - s) / speed * RATE))
+            size = min(size, len(y) - i)
+            x, f = np.arange(size) / RATE, hertz(n)
+            w = sum(np.sin(2 * np.pi * f * h * x) / h for h in range(1, 10, 2) if f * h < 5000)
+            y[i:i + size] += loud * w * np.minimum(1, x / .004) * np.minimum(1, (size / RATE - x) / .02) * (.4 + .6 * np.exp(-x * 6))
+        for m in hit_order[np.searchsorted(hit_at, a):np.searchsorted(hit_at, b)]:
+            s, c = hits[m]
+            i = int((t + (s - a) / speed) * RATE)
+            x = np.arange({"K": 1600, "S": 1100, "H": 400}[c]) / RATE
+            w = noise.uniform(-1, 1, len(x))
+            w = (1.6 * np.sin(2 * np.pi * (110 * x + 6 * (1 - np.exp(-x * 40)))) * np.exp(-x * 28) if c == "K"
+                 else .9 * w * np.exp(-x * 38) if c == "S" else .3 * np.diff(w, prepend=0) * np.exp(-x * 90))
+            w = w[:len(y) - i]
+            y[i:i + len(w)] += w
+    top = np.percentile(np.abs(y), 99.5) or 1
+    return np.clip(y / top, -1.3, 1.3)
+
+
+def sweep(seconds=12):
+    """Up and down through the range, to find by ear where on the case the beeper sounds best."""
+    x = np.arange(int(seconds * RATE)) / RATE
+    up = .5 - .5 * np.cos(2 * np.pi * x / 6)
+    return (np.sin(2 * np.pi * np.cumsum(300 * 14 ** up) / RATE) * 20000).astype(np.int16)
 
 
 def tones(notes, unit, hits):

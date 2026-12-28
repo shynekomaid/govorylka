@@ -4,7 +4,8 @@
 Start with ./govorylka.sh. Listens on 127.0.0.1 only; every command needs the token
 from the page, so other sites open in the browser cannot make the computer swear.
 """
-import array, functools, json, os, secrets, shutil, signal, subprocess, sys, threading, time, webbrowser
+import array, base64, datetime, functools, json, math, os, secrets, shutil, signal, struct, subprocess, sys
+import threading, time, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -21,9 +22,9 @@ DEVICE = os.environ.get("BEEP_DEVICE", "/dev/input/by-path/platform-pcspkr-event
 
 try:
     from piper_tts import PiperVoice, SynthesisConfig
-    import music, sing
+    import music, numpy as np, sing, sstv
 except ImportError:
-    PiperVoice = music = sing = None
+    PiperVoice = music = sing = sstv = None
 
 
 @functools.lru_cache(maxsize=4)
@@ -50,12 +51,81 @@ def mouth(data):
     return [round(m / top, 2) for m in loud]
 
 
+class Keys:
+    """Piano and theremin: sounds the notes that are held right now."""
+    def __init__(self, sink, fd=None):
+        self.sink, self.fd = sink, fd           # a pipe to the beeper program, or the driver's device
+        self.notes, self.glide, self.alive, self.used = [], False, True, time.monotonic()
+        threading.Thread(target=self.bare if fd is not None else self.smart, daemon=True).start()
+
+    def hold(self, notes, glide):
+        self.notes, self.glide, self.used = notes, glide, time.monotonic()
+
+    def idle(self):
+        return not self.notes and time.monotonic() - self.used > 30
+
+    def smart(self):
+        voices, block, at = {}, RATE // 100, time.monotonic()       # note -> [phase, loudness, pitch]
+        slide = None
+        while self.alive and not self.idle():
+            notes = self.notes
+            out = [0.0] * block
+            if self.glide and notes:                                # one voice that slides
+                slide = slide or [0.0, 0.0, notes[0]]
+                want, targets = notes[0], [(slide, 1)]
+            else:
+                want, targets = None, [(slide, 0)] if slide else []
+            for f in notes if not self.glide else ():
+                voices.setdefault(f, [0.0, 0.0, f])
+            targets += [(v, 1 if f in notes and not self.glide else 0) for f, v in voices.items()]
+            for v, goal in targets:
+                for i in range(block):
+                    v[1] += (goal - v[1]) * (.01 if goal else .003)
+                    if want and v is slide:
+                        v[2] += (want - v[2]) * .004
+                    v[0] += v[2] / RATE
+                    x = 2 * math.pi * v[0]
+                    out[i] += v[1] * (math.sin(x) + .35 * math.sin(3 * x) + .15 * math.sin(5 * x))
+            voices = {f: v for f, v in voices.items() if v[1] > .003 or f in notes}
+            try:
+                self.sink.write(array.array("h", (int(max(-1, min(1, x * .3)) * 30000) for x in out)).tobytes())
+                self.sink.flush()
+            except (OSError, ValueError):
+                break
+            at += .01
+            time.sleep(max(0, at - time.monotonic()))
+        self.stop()
+
+    def bare(self):
+        i, now = 0, 0
+        tone = lambda hz: os.write(self.fd, struct.pack("llHHi", 0, 0, 0x12, 2, hz))
+        while self.alive and not self.idle():
+            notes = self.notes
+            want = round(notes[i % len(notes)]) if notes else 0
+            i += 1
+            if want != now:
+                tone(want); now = want
+            time.sleep(.015)
+        tone(0)
+        os.close(self.fd)
+        self.alive = False
+
+    def stop(self):
+        self.alive = False
+        if self.sink:
+            try:
+                self.sink.close()
+            except (OSError, ValueError):
+                pass
+
+
 class Talker:
     def __init__(self):
         self.lock, self.voice_lock = threading.Lock(), threading.Lock()
         self.procs, self.what, self.job, self.voice = [], None, 0, None
+        self.keys, self.keys_out, self.seq, self.alarm, self.ringing = None, None, 0, None, False
 
-    def wav16k(self, text, who, speed, tune=None):
+    def wav16k(self, text, who, speed, tune=None, band=False):
         """Text -> 16 kHz mono samples, spoken or sung."""
         if tune and (who not in VOICES or not PiperVoice):
             raise RuntimeError("Праска співати не вміє. Вибери живий голос")
@@ -70,8 +140,9 @@ class Talker:
                     sentence_silence=0 if tune else 0.25), include_alignments=bool(tune)))
             rate = chunks[0].sample_rate if chunks else RATE
             if tune:
-                notes = music.melody(tune, speed, -2 if who == "mykyta" else -1)
-                raw = sing.sing(chunks, notes, rate)[0].tobytes()
+                notes, where = music.melody(tune, speed, -2 if who == "mykyta" else -1)
+                sung, clock = sing.sing(chunks, notes, rate)
+                raw = sung.tobytes()
             else:
                 raw = b"".join(c.audio_int16_bytes for c in chunks)
             fmt = ["-f", "s16le", "-ac", "1", "-ar", str(rate)]
@@ -81,27 +152,34 @@ class Talker:
             fmt = []
         else:
             raise RuntimeError("Нема чим говорити: запусти ./setup.sh")
-        return subprocess.run(["ffmpeg", "-loglevel", "error", *fmt, "-i", "-", "-f", "s16le", "-ac", "1",
-                               "-ar", str(RATE), "-"], input=raw, stdout=subprocess.PIPE, check=True).stdout
+        voice = subprocess.run(["ffmpeg", "-loglevel", "error", *fmt, "-i", "-", "-f", "s16le", "-ac", "1",
+                                "-ar", str(RATE), "-"], input=raw, stdout=subprocess.PIPE, check=True).stdout
+        if not (tune and band):
+            return voice
+        x = np.frombuffer(voice, np.int16) / 30000
+        behind = music.band(tune, clock, where, speed, len(x) / RATE)
+        mix = np.pad(x, (0, len(behind) - len(x))) * .75 + behind * .22
+        return (mix / np.abs(mix).max() * 30000).astype(np.int16).tobytes()
 
-    def play(self, what, source, gain, out, live=False):
-        """source: bytes to say or a running process to repeat."""
+    def play(self, what, source, gain, out, live=False, stock=150):
+        """source: bytes to say, a running process to repeat, or None to feed it by hand (live)."""
         cmd = [str(HERE / "beeper")] + (["--live"] if live else [])
         volume, crush = KNOB[round(gain) - 1]
-        env = os.environ | {"BEEPER_VOLUME": str(volume), "BEEPER_CRUSH": str(crush)}
-        piped = source.stdout if live else subprocess.PIPE
-        procs = [source] if live else []
+        env = os.environ | {"BEEPER_VOLUME": str(volume), "BEEPER_CRUSH": str(crush), "BEEPER_STOCK": str(stock)}
+        piped = source.stdout if live and source else subprocess.PIPE
+        procs = [source] if live and source else []
         if out == "beeper":
             p = subprocess.Popen(cmd, stdin=piped, stderr=subprocess.PIPE, env=env)
         else:       # the same sound chain, but into headphones
             p = subprocess.Popen(cmd + ["--dry", "/dev/stdout"], stdin=piped, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
-            procs.append(subprocess.Popen(["paplay", "--raw", "--volume=65536", f"--rate={OUT_RATE}", "--format=s16le", "--channels=1"],
+            procs.append(subprocess.Popen(["paplay", "--raw", "--volume=65536", f"--rate={OUT_RATE}", "--format=s16le", "--channels=1", f"--latency-msec={max(40, stock)}"],
                                           stdin=p.stdout))
             p.stdout.close()
         procs.append(p)
         self.procs, self.what = procs, what
         if live:
-            source.stdout.close()
+            if source:
+                source.stdout.close()
         else:
             threading.Thread(target=self.feed, args=(p, source), daemon=True).start()
         time.sleep(.15)
@@ -123,6 +201,9 @@ class Talker:
             pass
 
     def kill(self):
+        if self.keys:
+            self.keys.stop()
+            self.keys = None
         for p in self.procs:
             if p.poll() is None:
                 p.send_signal(signal.SIGTERM)
@@ -133,13 +214,13 @@ class Talker:
                 p.kill()
         self.procs, self.what = [], None
 
-    def say(self, text, who, speed, gain, out, tune=None):
+    def say(self, text, who, speed, gain, out, tune=None, band=False):
         if out == "driver":
             raise RuntimeError("Звичайний біп слів не вміє, лише ноти. Увімкни смарт")
         text = speakable(text)
         if not text.strip(" .,!?:;'—-"):
             raise RuntimeError("Він мовчить, бо казати нічого")
-        return self.perform(lambda: self.wav16k(text, who, speed, tune), text, gain, out)
+        return self.perform(lambda: self.wav16k(text, who, speed, tune, band), text, gain, out)
 
     def concert(self, tune, speed, drums, gain, out):
         if not music:
@@ -149,6 +230,82 @@ class Talker:
             check_driver()
         return self.perform(lambda: concert(tune, speed, drums), music.names()[tune], gain, out,
                             lambda: music.arrange_tones(tune, speed, drums))
+
+    def picture(self, rgb, gain, out):
+        if not sstv:
+            raise RuntimeError("Для картинок потрібен повний ./setup.sh")
+        if out == "driver":
+            raise RuntimeError("Картинку передає лише смарт")
+        return self.perform(lambda: sstv.encode(rgb).tobytes(), "", min(gain, 5), out)     # louder spoils the colours
+
+    def sweep(self, gain, out):
+        if out == "driver" or not music:
+            raise RuntimeError("Для пошуку місця потрібен смарт")
+        return self.perform(lambda: music.sweep().tobytes(), "", gain, out)
+
+    def press(self, notes, glide, seq, gain, out):
+        with self.lock:
+            if seq < self.seq and self.seq - seq < 1000:            # a late message: the hand has moved on
+                return
+            self.seq = seq
+            if not self.keys or not self.keys.alive or self.keys_out != (out, gain):
+                if not notes:
+                    return
+                self.kill()
+                self.job += 1
+                if out == "driver":
+                    check_driver()
+                    self.keys = Keys(None, os.open(DEVICE, os.O_WRONLY))
+                else:
+                    self.play("keys", None, gain, out, live=True, stock=30)
+                    self.keys = Keys(self.procs[-1].stdin)
+                self.keys_out = (out, gain)
+            self.keys.hold(notes, glide)
+
+    def set_alarm(self, clock, what):
+        """clock "07:30" or None; what: keyword arguments for ring()"""
+        if not clock:
+            self.alarm = None
+            return
+        hour, minute = map(int, clock.split(":"))
+        now = datetime.datetime.now()
+        at = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+        if at <= now:
+            at += datetime.timedelta(days=1)
+        self.alarm = {"at": at, "what": what}
+
+    def watch(self):
+        while True:
+            time.sleep(.5)
+            alarm, now = self.alarm, datetime.datetime.now()
+            if alarm and now >= alarm["at"]:
+                self.alarm = None
+                if now - alarm["at"] < datetime.timedelta(minutes=30):      # the computer may have been asleep
+                    self.ring(**alarm["what"])
+
+    def ring(self, tune, text, voice):
+        """Louder each time, until stopped or for ten minutes."""
+        self.ringing, end, gain = True, time.monotonic() + 600, 4
+        try:
+            while self.ringing and time.monotonic() < end:
+                gain = min(10, gain + 2)
+                try:
+                    if text:
+                        self.say(text, voice, 1, gain, "beeper")
+                    else:
+                        self.concert(tune, 1, "all", gain, "beeper")
+                except (RuntimeError, OSError, subprocess.CalledProcessError):
+                    self.concert(tune if music and tune in music.names() else "anthem", 1, "all", gain, "driver")
+                job = self.job
+                while self.ringing and self.job == job and self.state() and time.monotonic() < end:
+                    time.sleep(.1)
+                if self.job != job:                                 # someone is awake and pressed something
+                    break
+                time.sleep(.7)
+        except (RuntimeError, OSError) as e:
+            print("Будильник не зміг:", e, flush=True)
+        finally:
+            self.ringing = False
 
     def perform(self, make, said, gain, out, make_tones=None):
         with self.lock:
@@ -182,6 +339,7 @@ class Talker:
             self.play("live", source, gain, "beeper", live=True)      # never into headphones: it would echo
 
     def stop(self):
+        self.ringing = False
         with self.lock:
             self.job += 1
             self.kill()
@@ -192,6 +350,7 @@ class Talker:
 
 
 talker = Talker()
+threading.Thread(target=talker.watch, daemon=True).start()
 
 
 def clamp(value, low, high, default):
@@ -223,12 +382,14 @@ class Handler(BaseHTTPRequestHandler):
             page = (HERE / "index.html").read_text().replace("%TOKEN%", TOKEN).replace("{/*TUNES*/}", names)
             return self.reply(200, page.encode(), "text/html")
         if self.path == "/state":
-            return self.reply(200, {"busy": talker.state()})
+            a = talker.alarm
+            return self.reply(200, {"busy": talker.state(), "ringing": talker.ringing,
+                                    "alarm": a and a["at"].strftime("%H:%M")})
         self.reply(404, {"error": "not found"})
 
     def do_POST(self):
         size = int(self.headers.get("Content-Length") or 0)
-        if not self.own_host() or not secrets.compare_digest(self.headers.get("X-Token", ""), TOKEN) or size > 20000:
+        if not self.own_host() or not secrets.compare_digest(self.headers.get("X-Token", ""), TOKEN) or size > 400000:
             return self.reply(403, {"error": "Не твій пищик. Онови сторінку"})
         try:
             q = json.loads(self.rfile.read(size) or b"{}")
@@ -240,8 +401,19 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/say":
                 return self.reply(200, talker.say(str(q.get("text", ""))[:1000], q.get("voice"),
                                                   clamp(q.get("speed"), .5, 2, 1), gain, out,
-                                                  q.get("tune") if music and q.get("tune") in music.names() else None))
-            if self.path == "/live":
+                                                  q.get("tune") if music and q.get("tune") in music.names() else None,
+                                                  bool(q.get("band"))))
+            if self.path == "/picture":
+                return self.reply(200, talker.picture(base64.b64decode(str(q.get("rgb", ""))), gain, out))
+            if self.path == "/sweep":
+                return self.reply(200, talker.sweep(gain, out))
+            if self.path == "/keys":
+                notes = [clamp(n, 60, 5000, 440) for n in list(q.get("notes") or [])[:6]]
+                talker.press(notes, bool(q.get("glide")), int(clamp(q.get("seq"), 0, 1e15, 0)), gain, out)
+            elif self.path == "/alarm":
+                tune = q.get("tune") if music and q.get("tune") in music.names() else "anthem"
+                talker.set_alarm(q.get("at"), {"tune": tune, "text": str(q.get("text") or "")[:1000], "voice": q.get("voice")})
+            elif self.path == "/live":
                 talker.live(gain, out)
             elif self.path == "/stop":
                 talker.stop()

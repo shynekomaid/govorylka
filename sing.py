@@ -38,16 +38,17 @@ def letters(chunks):
 
 
 def plan(marks, notes, rate):
-    """Time map (output seconds -> source seconds) and the notes [(start, end, hz)]."""
+    """Time map (output seconds -> source seconds) the notes [(start, end, hz)] and the clock."""
     sung = [i for i, (p, _, _) in enumerate(marks) if p in VOWELS]
     if not sung:
         raise RuntimeError("Нема жодної голосної. Це не пісня, це напад кашлю")
     first = marks[sung[0]][1] / rate
-    t, k, starts = first + .05, 0, []
-    score = []
+    t, k = first + .05, 0
+    score, clock = [], []
     for _ in sung:
         while not notes[k % len(notes)][0]:         # rests are sung as silence
-            t += notes[k % len(notes)][1]; k += 1
+            clock.append((k, t)); t += notes[k % len(notes)][1]; k += 1
+        clock.append((k, t))
         hz, length = notes[k % len(notes)]; k += 1
         score.append([t, t + length, hz]); t += length
     score[-1][1] = max(score[-1][1], score[-1][0] + 1.2)        # hold the last note
@@ -64,7 +65,7 @@ def plan(marks, notes, rate):
         out.append(max(end, out[-1] + .02)); src.append(max(b, a + .01))
     tail = marks[-1][2] / rate - src[-1]
     out.append(out[-1] + tail + .01); src.append(src[-1] + tail)
-    return np.array(out), np.array(src), score
+    return np.array(out), np.array(src), score, clock
 
 
 def formants(x, rate):
@@ -89,9 +90,9 @@ def formants(x, rate):
 
 
 def sing(chunks, notes, rate):
-    """notes: [(hz, seconds)], hz 0 = rest -> 16-bit mono sound at the same rate, [(start, end, hz)]"""
+    """notes: [(hz, seconds)], hz 0 = rest -> 16-bit mono sound at the same rate, [(number of the note, when it starts)]"""
     x, marks = letters(chunks)
-    out, src, score = plan(marks, notes, rate)
+    out, src, score, clock = plan(marks, notes, rate)
     n = int((out[-1] + .1) * rate)
     times = np.arange(n) / rate
     where = np.interp(times, out, src)                          # source time for each output sample
@@ -148,4 +149,4 @@ def sing(chunks, notes, rate):
             grain[start:start + g] += padded[c:c + g] * win
     mix = y * (1 - dry) + grain[:n] * dry
     mix -= mix.mean()
-    return (mix / (np.abs(mix).max() + 1e-9) * 30000).astype(np.int16), score
+    return (mix / (np.abs(mix).max() + 1e-9) * 30000).astype(np.int16), clock
