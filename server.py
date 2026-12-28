@@ -291,7 +291,7 @@ class Talker:
             raise RuntimeError("Звичайний біп такого не вміє, вибери смарт")
         if tune in effects.names():
             # an alert should amuse the room, not frighten the street
-            return self.perform(lambda: effects.play(tune, lambda text: self.wav16k(text.lower(), "mykyta" if tune == "fx:alert-car" else "tetiana", 1)),
+            return self.perform(lambda: effects.play(tune, lambda text: self.wav16k(text.lower(), "tetiana" if tune in ("fx:alert-phone", "fx:alert-cat", "fx:alert-cat-clear") else "mykyta", 1)),
                                 effects.names()[tune], gain, out, top=7 if tune.startswith("fx:alert") else 10)
         if tune.startswith("song:"):
             if tune not in songs.names():

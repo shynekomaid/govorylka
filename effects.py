@@ -1,5 +1,6 @@
 """Sound effects, all made here from sines, squares and noise."""
-import struct
+import struct, subprocess
+from pathlib import Path
 import numpy as np
 
 RATE = 16000
@@ -102,22 +103,58 @@ def wail(low, high, up, down, times, square=.8):
     return sound(spin(low, high, up, down, times), square)
 
 
-# The signals as the emergency service and the press describe them: a steady one up to 7 s; one that rises and falls
-# for a minute, three times with 30 s between (shortened here); and "attention everybody", a broken one.
+# The street siren, measured from the 2022 recording in sounds/: up in 2 s, 6 s at 388 Hz, down in 4 s, and again;
+# switched off, it coasts down for a long time.
+UP = [(0, 220), (.5, 255), (1, 318), (1.5, 376), (2, 388)]
+DOWN = [(0, 388), (.4, 365), (.9, 332), (1.4, 304), (1.9, 281), (2.4, 263), (2.9, 246), (3.4, 232), (3.9, 220)]
+COAST = DOWN + [(5, 199), (6, 183), (7, 169), (8.5, 152), (10, 138), (12, 122)]
+
+
+def siren_pitch(times, hold=6.1):
+    turn = [line(*UP), np.full(int(hold * RATE), 388.)]
+    return np.concatenate([*(turn + [line(*DOWN)]) * (times - 1), *turn, line(*COAST)])
+
+
+def street(hz):
+    """Mostly a pure tone, as measured, plus overtones for the beeper, which hardly plays 388 Hz; and echoes of houses."""
+    p = np.cumsum(hz) / RATE * 2 * np.pi
+    y = sum(a * np.sin(k * p) for k, a in ((1, 1), (2, .5), (3, .3), (4, .3), (5, .25), (6, .12))) * np.clip((hz - 110) / 200, 0, 1)
+    n = np.arange(len(y)) / RATE
+    y = fade(y * (1 + .1 * np.sin(2 * np.pi * .9 * n) + .07 * np.sin(2 * np.pi * 2.3 * n)), .3, .5)
+    out = y.copy()
+    for late, loud in ((.31, .22), (.83, .13)):
+        k = int(late * RATE)
+        out[k:] += loud * y[:-k]
+    return out
+
+
+def recording(name):
+    raw = subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-i", str(Path(__file__).resolve().parent / "sounds" / name),
+                          "-ac", "1", "-ar", str(RATE), "-f", "s16le", "-"], capture_output=True, check=True).stdout
+    y = np.frombuffer(raw, np.int16) / 32768
+    f = np.fft.rfft(y)
+    q = np.fft.rfftfreq(len(y), 1 / RATE)
+    tone = np.fft.irfft(f * ((q > 110) & (q < 900)), len(y))       # overtones of the siren, for the beeper
+    size = RATE // 2
+    level = np.sqrt(np.convolve(tone ** 2, np.ones(size) / size, "same")) + .01
+    rich = np.tanh(4 * tone / level + 1.2)
+    rich = np.fft.irfft(np.fft.rfft(rich) * np.where(q < 60, 0, np.where(q < 500, 1, 2)), len(y))
+    return .3 * tone / level + rich + .5 * np.fft.irfft(f * (q >= 900), len(y)) / level
+
+
 # Pitches in Hz with the pauses in seconds between them, for the sound and for MIDI alike.
 SIGNALS = {
-    "alert-warn": lambda: [spin(200, 440, 1, .01, 1, 5.9)],
-    "alert-motor": lambda: [spin(130, 440, 2.6, 3, 2), 1.5, spin(130, 440, 2.6, 3, 2), 1.5, spin(130, 440, 2.6, 3, 2)],
-    "alert-all": lambda: [p for _ in range(9) for p in (spin(240, 440, .7, .5, 1, .3), .5)],
+    "alert-motor": lambda: [siren_pitch(3)],
+    "alert-warn": lambda: [np.concatenate([line(*UP), np.full(5 * RATE, 388.)])],
     "alert-electronic": lambda: [spin(450, 1050, 1.6, 1.6, 5)],
     "alert-phone": lambda: [spin(400, 900, 1.2, 1.2, 2)],
     "alert-car": lambda: [line(*[(i * .18, 1400 if i % 2 else 650) for i in range(15)])],
-    "alert-clear": lambda: [np.full(5 * RATE, 440.)],
 }
 
 
 def signal(key):
-    return lambda rng: np.concatenate([rest(p) if isinstance(p, float) else sound(p) for p in SIGNALS[key]()])
+    make = street if key in ("alert-motor", "alert-warn") else sound
+    return lambda rng: np.concatenate([rest(p) if isinstance(p, float) else make(p) for p in SIGNALS[key]()])
 
 
 def midi(tune):
@@ -172,8 +209,32 @@ def bell(rng):
     return [struck([(392, .5), (470, .8), (590, .5), (784, 1), (1180, .6), (1570, .4), (2100, .25)], 2.2, .62) for _ in range(14)]
 
 
+# Since autumn 2026: the siren, then a voice that names the level; yellow is 30 s of it, red a minute.
+# The all-clear is a voice only, twice. The wording is ours.
+def yellow(rng):
+    return [street(siren_pitch(2)[:30 * RATE]), *["Увага! Повітряна тривога! Жовтий рівень небезпеки!"] * 3]
+
+
+def red(rng):
+    return [street(siren_pitch(5)[:60 * RATE]), *["Увага! Повітряна тривога! Червоний рівень небезпеки! Пройдіть в укриття!"] * 2]
+
+
 def clear(rng):
-    return [fade(wave(np.full(int(5 * RATE), 440.), .8), .5, 1), "Увага! Відбій повітряної тривоги!"]
+    return ["Увага! Відбій повітряної тривоги!"] * 2
+
+
+def nuclear(rng):
+    n = 7 * RATE
+    clicks = np.zeros(n)
+    at = 0.
+    while at < n - 200:                                             # a Geiger counter that likes it less and less
+        clicks[int(at):int(at) + 60] += rng.choice([-1, 1]) * np.exp(-np.arange(60) / 12) * rng.uniform(.6, 1)
+        at += rng.exponential(RATE / (4 + 70 * (at / n) ** 2))
+    return [street(siren_pitch(2)), *["Увага! Радіаційна небезпека! Зачиніть вікна й двері! Залишайтеся в укритті!"] * 2, clicks]
+
+
+def chemical(rng):
+    return [*bell(rng)[:10], *["Увага! Хімічна небезпека! Зачиніть вікна й двері! Слухайте повідомлення!"] * 2]
 
 
 def drive_alert(rng):
@@ -188,11 +249,14 @@ def cat_clear(rng):
     return [fade(wave(np.full(2 * RATE, 660.), .5), .2, .5), "Відбій. Кіт пішов їсти"]
 
 
-ALERTS = {"alert-all": ("Увага всім: уривчаста", signal("alert-all")), "alert-motor": ("Загальна тривога: хвиля", signal("alert-motor")),
-          "alert-warn": ("Попереджувальна: рівна", signal("alert-warn")), "alert-electronic": ("Електронна сирена", signal("alert-electronic")),
-          "alert-phone": ("Тривога в телефоні", phone), "alert-car": ("Машина з гучномовцем", car), "alert-rail": ("Рейка й молоток", rail),
-          "alert-bell": ("Дзвін на сполох", bell), "alert-clear": ("Відбій", clear), "alert-drive": ("Тривога: Крушиал пише", drive_alert),
-          "alert-cat": ("Тривога: кіт на клаві", cat_alert), "alert-cat-clear": ("Відбій: кіт пішов", cat_clear)}
+ALERTS = {"alert-yellow": ("Жовтий рівень, повна", yellow), "alert-red": ("Червоний рівень, повна", red), "alert-clear": ("Відбій тривоги", clear),
+          "alert-nuclear": ("Ядерна: радіація", nuclear), "alert-chemical": ("Хімічна небезпека", chemical),
+          "alert-real": ("Справжній запис, 2022", lambda rng: recording("air-raid-2022-lystopad.ogg")),
+          "alert-motor": ("Увага всім: сирена", signal("alert-motor")), "alert-warn": ("Попереджувальна: рівна", signal("alert-warn")),
+          "alert-electronic": ("Електронна сирена", signal("alert-electronic")), "alert-phone": ("Тривога в телефоні", phone),
+          "alert-car": ("Машина з гучномовцем", car), "alert-rail": ("Рейка й молоток", rail), "alert-bell": ("Дзвін на сполох", bell),
+          "alert-drive": ("Тривога: Крушиал пише", drive_alert), "alert-cat": ("Тривога: кіт на клаві", cat_alert),
+          "alert-cat-clear": ("Відбій: кіт пішов", cat_clear)}
 EFFECTS = ALERTS | {"siren": ("Сирена", siren), "laser": ("Лазер", laser), "droid": ("Балакучий дроїд", droid), "ufo": ("НЛО", ufo),
            "boom": ("Вибух", boom), "modem": ("Модем 1998", modem), "disk": ("Крушиал помирає", disk), "coin": ("Монетка", coin),
            "cricket": ("Цвіркун", cricket)}
@@ -202,12 +266,21 @@ def names():
     return {"fx:" + k: name for k, (name, _) in EFFECTS.items()}
 
 
+def hall(y):
+    """A loudspeaker on a pole: the houses answer."""
+    out = np.concatenate([y, rest(.6)])
+    for late, loud in ((.19, .3), (.42, .14)):
+        k = int(late * RATE)
+        out[k:k + len(y)] += loud * y
+    return out
+
+
 def play(tune, say):
     """say: text -> 16-bit samples at RATE"""
     y = EFFECTS[tune.removeprefix("fx:")][1](np.random.default_rng())
     if isinstance(y, list):
         level = lambda p: p / (np.abs(p).max() or 1)
-        y = np.concatenate([q for p in y for q in ((level(np.frombuffer(say(p), np.int16).astype(float)), rest(.25)) if isinstance(p, str) else (p,))])
+        y = np.concatenate([q for p in y for q in ((level(hall(np.frombuffer(say(p), np.int16).astype(float))), rest(.4)) if isinstance(p, str) else (level(p),))])
     return (y / np.abs(y).max() * 28000).astype(np.int16).tobytes()
 
 
