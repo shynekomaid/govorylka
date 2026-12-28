@@ -6,9 +6,12 @@ set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
 for c in gcc ffmpeg curl setcap; do command -v $c >/dev/null || { echo "Нема $c, встанови його"; exit 1; }; done
 
-gcc -O2 -Wall -o beeper beeper.c -lm
+# the old program stays in place until the new one has its permission
+trap 'rm -f beeper.new' EXIT
+gcc -O2 -Wall -o beeper.new beeper.c -lm
 echo "Дозвіл на пищик (порти 0x42, 0x43, 0x61), тут потрібен пароль:"
-sudo setcap cap_sys_rawio,cap_sys_nice+ep beeper
+sudo setcap cap_sys_rawio,cap_sys_nice+ep beeper.new
+mv beeper.new beeper
 
 if [ "${1:-}" != --no-voice ]; then
   mkdir -p piper/voice

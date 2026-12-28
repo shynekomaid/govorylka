@@ -3,3 +3,4 @@ piper
 __pycache__/
 .claude/
 midi/
+beeper.new
