@@ -1,4 +1,5 @@
 """Sound effects, all made here from sines, squares and noise."""
+import struct
 import numpy as np
 
 RATE = 16000
@@ -86,24 +87,72 @@ def cricket(rng):
 
 
 # Air-raid alerts, made here to resemble the real ones; no recordings. A string is something to say.
-def wail(low, high, up, down, times, square=.8):
-    """A motor siren: gains speed quickly, then slower and slower, and runs down the same way."""
+def spin(low, high, up, down, times, hold=0):
+    """Pitch of a motor siren: gains speed quickly, then slower and slower, and runs down the same way."""
     ramp = lambda s, k: (1 - np.exp(-k * np.arange(int(s * RATE)) / RATE / s)) / (1 - np.exp(-k))
-    turn = np.concatenate([p for _ in range(times) for p in (ramp(up, 3.5), 1 - ramp(down, 1.5))])
-    return fade(wave(low + (high - low) * turn, square) * (.25 + .75 * turn), .3, .6)
+    turn = np.concatenate([p for _ in range(times) for p in (ramp(up, 3.5), np.ones(int(hold * RATE)), 1 - ramp(down, 1.5))])
+    return low + (high - low) * turn
+
+
+def sound(hz, square=.8):
+    return fade(wave(hz, square) * (.25 + .75 * (hz - hz.min() + 1) / (np.ptp(hz) + 1)), .08, .2)
+
+
+def wail(low, high, up, down, times, square=.8):
+    return sound(spin(low, high, up, down, times), square)
+
+
+# The signals as the emergency service and the press describe them: a steady one up to 7 s; one that rises and falls
+# for a minute, three times with 30 s between (shortened here); and "attention everybody", a broken one.
+# Pitches in Hz with the pauses in seconds between them, for the sound and for MIDI alike.
+SIGNALS = {
+    "alert-warn": lambda: [spin(200, 440, 1, .01, 1, 5.9)],
+    "alert-motor": lambda: [spin(130, 440, 2.6, 3, 2), 1.5, spin(130, 440, 2.6, 3, 2), 1.5, spin(130, 440, 2.6, 3, 2)],
+    "alert-all": lambda: [p for _ in range(9) for p in (spin(240, 440, .7, .5, 1, .3), .5)],
+    "alert-electronic": lambda: [spin(450, 1050, 1.6, 1.6, 5)],
+    "alert-phone": lambda: [spin(400, 900, 1.2, 1.2, 2)],
+    "alert-car": lambda: [line(*[(i * .18, 1400 if i % 2 else 650) for i in range(15)])],
+    "alert-clear": lambda: [np.full(5 * RATE, 440.)],
+}
+
+
+def signal(key):
+    return lambda rng: np.concatenate([rest(p) if isinstance(p, float) else sound(p) for p in SIGNALS[key]()])
+
+
+def midi(tune):
+    """The same signal as a MIDI file: a note for each semitone on the way, bent to the exact pitch."""
+    number = lambda n: bytes([n >> 7 | 128, n & 127]) if n > 127 else bytes([n])
+    ticks, step = 960, RATE // 50                                   # 960 to the quarter at 120 = 1920 a second
+    out, at, sent = [b"\0\xff\x51\x03" + (500000).to_bytes(3, "big"), b"\0\xc0\x51"], 0, 0      # saw lead
+
+    def put(data):
+        nonlocal sent
+        out.append(number(round(at * 2 * ticks) - sent) + data)
+        sent = round(at * 2 * ticks)
+    for part in SIGNALS[tune.removeprefix("fx:")]():
+        if isinstance(part, float):
+            at += part
+            continue
+        now = None
+        for hz in part[::step]:
+            exact = 69 + 12 * np.log2(hz / 440)
+            if now is None or abs(exact - now) > .55:
+                old, now = now, int(round(exact))
+                if old is not None:
+                    put(bytes([0x80, old, 0]))
+                put(bytes([0x90, now, 100]))
+            bend = int(8192 + (exact - now) / 2 * 8191)
+            put(bytes([0xE0, bend & 127, bend >> 7]))
+            at += step / RATE
+        put(bytes([0x80, now, 0]))
+    track = b"".join(out) + b"\0\xff\x2f\0"
+    return b"MThd" + struct.pack(">IHHH", 6, 0, 1, ticks) + b"MTrk" + struct.pack(">I", len(track)) + track
 
 
 def struck(partials, decay, seconds):
     x = np.arange(int(seconds * RATE)) / RATE
     return fade(sum(a * np.sin(2 * np.pi * f * x) * np.exp(-x * decay * (f / partials[0][0]) ** .6) for f, a in partials), .001, .02)
-
-
-def motor(rng):
-    return [wail(130, 440, 3, 3, 3)]
-
-
-def electronic(rng):
-    return [wail(450, 1050, 1.6, 1.6, 5, .5)]
 
 
 def phone(rng):
@@ -139,7 +188,8 @@ def cat_clear(rng):
     return [fade(wave(np.full(2 * RATE, 660.), .5), .2, .5), "Відбій. Кіт пішов їсти"]
 
 
-ALERTS = {"alert-motor": ("Сирена на стовпі", motor), "alert-electronic": ("Електронна сирена", electronic),
+ALERTS = {"alert-all": ("Увага всім: уривчаста", signal("alert-all")), "alert-motor": ("Загальна тривога: хвиля", signal("alert-motor")),
+          "alert-warn": ("Попереджувальна: рівна", signal("alert-warn")), "alert-electronic": ("Електронна сирена", signal("alert-electronic")),
           "alert-phone": ("Тривога в телефоні", phone), "alert-car": ("Машина з гучномовцем", car), "alert-rail": ("Рейка й молоток", rail),
           "alert-bell": ("Дзвін на сполох", bell), "alert-clear": ("Відбій", clear), "alert-drive": ("Тривога: Крушиал пише", drive_alert),
           "alert-cat": ("Тривога: кіт на клаві", cat_alert), "alert-cat-clear": ("Відбій: кіт пішов", cat_clear)}

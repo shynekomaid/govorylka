@@ -472,8 +472,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(403, {"error": "no"})
         if self.path == "/":
             names = json.dumps(music.names() | songs.names() | effects.names() if music else {}, ensure_ascii=False).replace("<", "\\u003c")
-            page = (HERE / "index.html").read_text().replace("%TOKEN%", TOKEN).replace("{/*TUNES*/}", names).replace("{/*EQ*/}", json.dumps(talker.eq))
+            page = (HERE / "index.html").read_text().replace("%TOKEN%", TOKEN).replace("{/*TUNES*/}", names).replace("[/*SIGNALS*/]", json.dumps(list(effects.SIGNALS) if effects else [])).replace("{/*EQ*/}", json.dumps(talker.eq))
             return self.reply(200, page.encode(), "text/html")
+        if self.path.startswith("/midi/") and effects and self.path[6:].removesuffix(".mid") in effects.SIGNALS:
+            return self.reply(200, effects.midi(self.path[6:].removesuffix(".mid")), "audio/midi")
         if self.path == "/state":
             a = talker.alarm
             return self.reply(200, {"busy": talker.state(), "adjustable": "control" in features(), "eq": "eq" in features(),

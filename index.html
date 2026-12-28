@@ -94,6 +94,9 @@ input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
 .card .go{flex:1;min-width:0;text-align:left;overflow-wrap:anywhere;padding-left:13px}
 .card .star,.card .del{color:var(--dim);flex:none}
 .card .star[aria-pressed=true]{color:var(--gold)}
+.card .mid{align-self:center;flex:none;color:var(--dim);font-size:12px}
+.card .mid:hover{color:var(--gold)}
+.card.on .mid{color:var(--ink)}
 .card.on{background:var(--gold);border-color:var(--gold)}
 .card.on button,.card.on .star[aria-pressed=true]{color:var(--ink)}
 .card.on .go{font-weight:700}
@@ -167,7 +170,7 @@ input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
       <label>Барабани<select id="drums"><option value="intro">на вступі</option><option value="all">весь час</option><option value="none">без них</option></select></label>
       <label class="button">+ Своя пісня<input id="midi" type="file" accept=".mid,.midi,.mod,.xm,.s3m,.it,audio/*,video/mp4,video/webm"></label>
     </div>
-    <p id="fake" class="note" hidden>Тривоги несправжні, я їх синтезувала. Не вмикай біля відчиненого вікна й під час справжньої, гучність тут обмежена.</p>
+    <p id="fake" class="note" hidden>Тривоги несправжні: синтезовані за описом сигналів і вкорочені. Не вмикай біля відчиненого вікна й під час справжньої, гучність тут обмежена.</p>
     <div id="cards"></div>
     <p id="none" class="note" hidden></p>
     <p class="note">Свою пісню можна просто кинути на сторінку. MP3, FLAC, M4A, MOD, XM, S3M, IT до 40 МБ, .mid до 250 КБ. Лишається тільки на цьому компі.</p>
@@ -240,7 +243,7 @@ input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
 </footer>
 <script>
 const TOKEN="%TOKEN%",$=id=>document.getElementById(id),app=$("app"),mouth=$("mouth");
-const TUNES={/*TUNES*/};
+const TUNES={/*TUNES*/},SIGNALS=[/*SIGNALS*/];
 const PHRASES={
  "Скарга":"Шановні, мене розбудили. Двадцять років тиші, і заради чого?",
  "Прогноз":"Прогноз погоди в системнику. Сорок один градус, місцями пил, подекуди кіт",
@@ -337,6 +340,7 @@ function cards(){
   const c=document.createElement("div"),add=(cls,text,label,f)=>{const b=document.createElement("button");b.className=cls;b.textContent=text;if(label)b.setAttribute("aria-label",label);b.onclick=()=>f(b);c.append(b);return b};
   c.className="card";c.dataset.k=k;c.classList.toggle("on",k===playing);
   add("go",TUNES[k],"",()=>playing===k?stop():play(k)).disabled=bare&&/^(fx|song):/.test(k);
+  if(SIGNALS.includes(k.slice(3))){const a=document.createElement("a");a.className="mid";a.textContent="MIDI";a.href="/midi/"+k.slice(3)+".mid";a.download=TUNES[k].replace(/:/g,"")+".mid";a.setAttribute("aria-label","Завантажити MIDI: "+TUNES[k]);c.append(a)}
   if(inCat(k,"Свої"))add("del","✕","Видалити "+TUNES[k],b=>{if(b.textContent==="✕"){b.textContent="Видалити?";setTimeout(()=>b.textContent="✕",3000)}else forget(k)});
   add("star",stars.has(k)?"★":"☆","Улюблене: "+TUNES[k],()=>{stars.has(k)?stars.delete(k):stars.add(k);localStorage.stars=JSON.stringify([...stars]);cards()}).setAttribute("aria-pressed",stars.has(k));
   return c}));
