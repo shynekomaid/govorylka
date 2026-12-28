@@ -120,10 +120,15 @@ TUNES = {   # name: (quarter notes per minute, description, notes)
     "birthday": (120, "Happy Birthday", """
         r:8 G4:3 G4:1  A4:4 G4:4 C5:4  B4:8 G4:3 G4:1  A4:4 G4:4 D5:4  C5:8 G4:3 G4:1
         G5:4 E5:4 C5:4  B4:4 A4:4 F5:3 F5:1  E5:4 C5:4 D5:4  C5:12"""),
+    "polka": (250, "Ievan polkka: the Finnish folk tune, later known with a leek", """
+        A4:4 A4:4 A4:4 B4:4  C5:4 A4:4 A4:4 C5:4  B4:4 G4:4 G4:4 B4:4  C5:4 A4:4 A4:8
+        A4:4 A4:4 A4:4 B4:4  C5:4 A4:4 A4:4 C5:4  E5:4 D5:4 C5:4 B4:4  C5:4 A4:4 A4:8
+        E5:4 E5:4 D5:4 C5:4  B4:4 G4:4 G4:4 B4:4  D5:4 D5:4 C5:4 B4:4  C5:4 A4:4 A4:4 C5:4
+        E5:4 E5:4 D5:4 C5:4  B4:4 G4:4 G4:4 B4:4  D5:4 D5:4 C5:4 B4:4  C5:4 A4:4 A4:8 """ * 2),
     "trombone": (100, "the sad trombone", "Bb4:4 A4:4 G#4:4 " + "G4:0.5 F#4:0.5 " * 14 + "F4:6"),
     "shave": (200, "Shave and a Haircut", "C5:4 G4:2 G4:2 A4:4 G4:4 r:4 B4:4 C5:8"),
 }
-RUSH = {"mountain": (1, 1.3, 1.7, 2.3)}     # played several times, each time faster
+RUSH = {"mountain": (1, 1.3, 1.7, 2.3), "polka": (1, 1.25)}     # played several times, each time faster
 HIGH = {"shchedryk", "entertainer"}    # written an octave higher than it is sung
 
 
@@ -153,7 +158,7 @@ NAMES = {"anthem": "Гімн України", "anthem-simple": "Гімн, лиш
          "elise": "До Елізи", "cancan": "Канкан", "entertainer": "Регтайм із німого кіно",
          "turkish": "Турецький марш", "valkyries": "Політ валькірій", "bride": "Наречена йде", "bella": "Белла чао",
          "cucaracha": "Кукарача", "sailor": "П'яний матрос", "jingle": "Джингл белс", "birthday": "З днем народження",
-         "trombone": "Сумний тромбон", "shave": "Тук-тук-тук, тук-тук"}
+         "polka": "Полька з цибулею", "trombone": "Сумний тромбон", "shave": "Тук-тук-тук, тук-тук"}
 
 
 def midi_note(name):
@@ -338,6 +343,7 @@ BACKING = {
     "sailor": (16, "Dm Dm C C Dm Dm C Dm"),
     "jingle": (16, "C C C C F C D G C C C C F C G C"),
     "birthday": (12, "C C G G C C F C C"),
+    "polka": (16, "Am Am G Am Am Am E Am C G G Am C G G Am"),
     "trombone": (16, "Gm"),
     "shave": (16, "C G"),
 }
