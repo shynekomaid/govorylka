@@ -19,8 +19,9 @@ RATE, OUT_RATE = 16000, 33144
 
 try:
     from piper_tts import PiperVoice, SynthesisConfig
+    import sing
 except ImportError:
-    PiperVoice = None
+    PiperVoice = sing = None
 
 
 class Talker:
@@ -28,14 +29,24 @@ class Talker:
         self.lock, self.voice_lock = threading.Lock(), threading.Lock()
         self.procs, self.what, self.job, self.voice = [], None, 0, None
 
-    def wav16k(self, text, who, speed):
-        """Text -> 16 kHz mono samples."""
+    def wav16k(self, text, who, speed, tune=None):
+        """Text -> 16 kHz mono samples, spoken or sung."""
+        if tune and (who not in VOICES or not PiperVoice):
+            raise RuntimeError("Праска співати не вміє. Вибери живий голос")
         if who in VOICES and PiperVoice and MODEL.exists():
             with self.voice_lock:
-                self.voice = self.voice or PiperVoice.load(MODEL)
+                if not self.voice:
+                    voice = PiperVoice.load(MODEL)
+                    voice.session = sing.open_with_timing(MODEL)
+                    self.voice = voice
                 chunks = list(self.voice.synthesize(text, SynthesisConfig(
-                    speaker_id=VOICES[who], length_scale=1.1 / speed, sentence_silence=0.25)))
-            raw, rate = b"".join(c.audio_int16_bytes for c in chunks), chunks[0].sample_rate if chunks else RATE
+                    speaker_id=VOICES[who], length_scale=1.1 if tune else 1.1 / speed,
+                    sentence_silence=0 if tune else 0.25), include_alignments=bool(tune)))
+            rate = chunks[0].sample_rate if chunks else RATE
+            if tune:
+                raw = sing.sing(chunks, tune, speed, -2 if who == "mykyta" else -1, rate)[0].tobytes()
+            else:
+                raw = b"".join(c.audio_int16_bytes for c in chunks)
             fmt = ["-f", "s16le", "-ac", "1", "-ar", str(rate)]
         elif shutil.which("espeak-ng"):
             raw = subprocess.run(["espeak-ng", "-v", "uk", "-s", str(int(130 * speed)), "--stdout"],
@@ -89,7 +100,7 @@ class Talker:
                 p.kill()
         self.procs, self.what = [], None
 
-    def say(self, text, who, speed, gain, out):
+    def say(self, text, who, speed, gain, out, tune=None):
         text = speakable(text)
         if not text.strip(" .,!?:;'—-"):
             raise RuntimeError("Він мовчить, бо казати нічого")
@@ -97,7 +108,7 @@ class Talker:
             self.kill()
             self.job += 1
             job = self.job
-        data = self.wav16k(text, who, speed)
+        data = self.wav16k(text, who, speed, tune)
         with self.lock:
             if job != self.job:             # stopped or replaced while thinking
                 return {"mouth": [], "said": ""}
@@ -171,7 +182,8 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/say":
                 out = "headphones" if q.get("out") == "headphones" else "beeper"
                 return self.reply(200, talker.say(str(q.get("text", ""))[:1000], q.get("voice"),
-                                                  clamp(q.get("speed"), .5, 2, 1), gain, out))
+                                                  clamp(q.get("speed"), .5, 2, 1), gain, out,
+                                                  q.get("tune") if sing and q.get("tune") in sing.TUNES else None))
             if self.path == "/live":
                 talker.live(gain)
             elif self.path == "/stop":
