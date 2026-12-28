@@ -82,6 +82,8 @@ input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
 /* songs */
 .find{display:flex;gap:10px;align-items:stretch}
 .find input{flex:1;min-width:0;margin:0!important;font-size:17px!important}
+.find.send{margin-top:8px}
+h2.first{margin-top:0}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 14px}
 .chips button{border-radius:99px;padding:5px 13px;font-size:14px}
 .chips button[aria-pressed=true],#loop[aria-pressed=true],#lamps[aria-pressed=true]{background:var(--gold);border-color:var(--gold);color:var(--ink);font-weight:700}
@@ -201,7 +203,12 @@ input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
     <div id="theremin"><span>води тут із натиснутою кнопкою, правіше вище</span></div>
   </div>
 
-  <div class="tab" data-name="Картинка">
+  <div class="tab" data-name="На телефон">
+    <h2 class="first">Текст або посилання</h2>
+    <div class="find send"><input id="chirptext" type="text" placeholder="Посилання, пароль від вайфаю, привіт" aria-label="Що передати"><button id="chirp" class="voice main">Передати текст</button></div>
+    <p id="chirpleft" class="note"></p>
+    <p class="note">На телефоні відкрий безплатний застосунок Waver, дозволь йому мікрофон і тримай біля пищика. Почути може кожен, хто поруч.</p>
+    <h2>Картинка</h2>
     <p class="lead">Пищик проспіває картинку, а телефон її намалює. Так передавали фото з космосу.</p>
     <canvas id="pic" width="320" height="240"></canvas>
     <div class="row">
@@ -438,6 +445,9 @@ addEventListener("dragleave",e=>{if(!e.relatedTarget)document.body.classList.rem
 addEventListener("drop",e=>{document.body.classList.remove("drop");const all=[...e.dataTransfer.files],f=all[0];if(!f)return;e.preventDefault();if(f.type.startsWith("image/")){openTab(4);usePhoto(f)}else learnAll(all)});
 $("send").onclick=()=>{const d=pic.getImageData(0,0,320,240).data;let s="";for(let i=0;i<d.length;i+=4)s+=String.fromCharCode(d[i],d[i+1],d[i+2]);
  perform("/picture","Розводить фарби","",{rgb:btoa(s)},"Малює. Не дихай 37 секунд")};
+const chirpLeft=()=>{const n=new TextEncoder().encode($("chirptext").value.trim()).length;$("chirpleft").textContent=n>140?"Задовге на "+(n-140)+" байтів, скороти":n?"Влізе. Ще є "+(140-n)+" зі 140 байтів, українська літера займає два":"До 70 українських літер або 140 латинських"};
+$("chirptext").oninput=chirpLeft;chirpLeft();$("chirptext").onkeydown=e=>{if(e.key==="Enter"&&!$("chirp").disabled)$("chirp").click()};
+$("chirp").onclick=()=>perform("/chirp","Перекладає пташиною","",{text:$("chirptext").value},"Цвірінькає телефону");
 $("ghost").onclick=()=>{const d=pic.getImageData(0,0,320,240).data;let s="";for(let i=0;i<d.length;i+=4)s+=String.fromCharCode(d[i],d[i+1],d[i+2]);
  perform("/ghost","Ховає картинку","",{rgb:btoa(s)},"Виє, а в спектрі картинка")};
 // lamps and notifications

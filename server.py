@@ -10,6 +10,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import notices
+try:
+    import chirp
+except ImportError:
+    chirp = None
 from words import speakable
 
 HERE = Path(__file__).resolve().parent
@@ -370,6 +374,13 @@ class Talker:
             raise RuntimeError("Картинку передає лише смарт")
         return self.perform(lambda: sstv.encode(rgb).tobytes(), "", min(gain, 5), out, top=5)     # louder spoils the colours
 
+    def chirp(self, text, gain, out):
+        if not chirp:
+            raise RuntimeError("Для цього потрібен свіжий ./setup.sh")
+        if out == "driver":
+            raise RuntimeError("Текст передає лише смарт")
+        return self.perform(lambda: chirp.encode(text), "", gain, out, top=6)
+
     def ghost(self, rgb, gain, out):
         if out == "driver" or not effects:
             raise RuntimeError("Картинку грає лише смарт")
@@ -592,6 +603,8 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     raise RuntimeError("Нема такої пісні")
                 return self.reply(200, {"tunes": list(music.names() | songs.names() | effects.names())})
+            if self.path == "/chirp":
+                return self.reply(200, talker.chirp(str(q.get("text", ""))[:300], gain, out))
             if self.path == "/ghost":
                 return self.reply(200, talker.ghost(base64.b64decode(str(q.get("rgb", ""))), gain, out))
             if self.path == "/settings":
