@@ -22,15 +22,15 @@ TOKEN = secrets.token_urlsafe(24)
 VOICES = {"lada": 0, "mykyta": 1, "tetiana": 2}
 MODEL = HERE / "piper/voice/uk.onnx"
 RATE = 16000
-OUTS = ("beeper", "fast", "driver", "headphones")
+OUTS = ("beeper", "fast", "nes", "driver", "headphones")
 BANDS = (400, 600, 900, 1300, 1900, 2800, 4000, 5800)       # as in beeper.c; the 4th is what the others are compared with
 DEVICE = os.environ.get("BEEP_DEVICE", "/dev/input/by-path/platform-pcspkr-event-spkr")
 
 try:
     from piper_tts import PiperVoice, SynthesisConfig
-    import adapt, effects, lights, music, numpy as np, sing, songs, sstv
+    import adapt, effects, lights, nes, music, numpy as np, sing, songs, sstv
 except ImportError:
-    PiperVoice = adapt = effects = lights = music = sing = songs = sstv = None
+    PiperVoice = adapt = nes = effects = lights = music = sing = songs = sstv = None
 
 
 @functools.lru_cache(maxsize=4)
@@ -69,6 +69,7 @@ def load_eq():
 
 
 # for recordings: wide, with some life left in the loudness and a hint of bass
+CHIP = {"low": 150, "high": 7800, "mid": 0, "bass": .6, "even": .3, "quiet": .003, "stock": 200}     # square waves need all the overtones
 TALK = {"low": 380, "high": 5200, "mid": 8, "bass": 0, "even": 1, "quiet": .02, "stock": 150}
 SONG = {"low": 200, "high": 7400, "mid": 2, "bass": .25, "even": .45, "quiet": .008, "stock": 150}
 
@@ -101,10 +102,10 @@ def mouth(data):
 
 class Keys:
     """Piano and theremin: sounds the notes that are held right now."""
-    def __init__(self, sink, fd=None):
+    def __init__(self, sink, fd=None, chip=False):
         self.sink, self.fd = sink, fd           # a pipe to the beeper program, or the driver's device
         self.notes, self.glide, self.alive, self.used = [], False, True, time.monotonic()
-        threading.Thread(target=self.bare if fd is not None else self.smart, daemon=True).start()
+        threading.Thread(target=self.bare if fd is not None else self.console if chip else self.smart, daemon=True).start()
 
     def hold(self, notes, glide):
         self.notes, self.glide, self.used = notes, glide, time.monotonic()
@@ -141,6 +142,31 @@ class Keys:
             except (OSError, ValueError):
                 break
             at += .01
+            time.sleep(max(0, at - time.monotonic()))
+        self.stop()
+
+    def console(self):
+        """The two pulses of the NES: the first note alone, the others in turn, 60 times a second."""
+        synth, at, frame, age, before = nes.Synth(), time.monotonic(), 0, 0, None
+        while self.alive and not self.idle():
+            notes, chip = [69 + 12 * math.log2(f / 440) for f in self.notes], nes.Chip(3)
+            for k in range(3):
+                if notes:
+                    age = age + 1 if notes[0] == before else 0
+                    before, frame = notes[0], frame + 1
+                    loud = int(nes.ATTACK[min(age, len(nes.ATTACK) - 1)])
+                    chip.pulse[0]["note"][k], chip.pulse[0]["loud"][k] = notes[0] + (.25 * math.sin(age * .63) if age > 15 and not self.glide else 0), loud
+                    if notes[1:]:
+                        chip.pulse[1]["note"][k], chip.pulse[1]["loud"][k] = notes[1 + frame % (len(notes) - 1)], loud
+                        chip.pulse[1]["duty"][k] = 2
+                else:
+                    before = None
+            try:
+                self.sink.write((np.clip(synth.render(chip), -1, 1) * 28000).astype(np.int16).tobytes())
+                self.sink.flush()
+            except (OSError, ValueError):
+                break
+            at += .05
             time.sleep(max(0, at - time.monotonic()))
         self.stop()
 
@@ -240,6 +266,8 @@ class Talker:
 
     def play(self, what, source, gain, out, live=False, stock=150, shape=None):
         """source: bytes to say, a running process to repeat, or None to feed it by hand (live)."""
+        if out == "nes":                                            # the sound is ready, it needs the cleaner method
+            out = "fast" if "fast" in features() else "beeper"
         if out == "fast" and "fast" not in features():
             raise RuntimeError("Для смарт 2 запусти ./setup.sh ще раз")
         cmd = [str(HERE / "beeper")] + (["--live"] if live else [])
@@ -299,7 +327,7 @@ class Talker:
     def change(self, q):
         """New settings from the page; only the known ones."""
         good = {"lights": bool, "notices": bool, "whole": bool, "from": clock, "to": clock, "gain": lambda g: clamp(g, 1, 10, CLEAN),
-                "voice": lambda v: v if v in VOICES else "tetiana", "out": lambda o: o if o in ("fast", "headphones") else "beeper"}
+                "voice": lambda v: v if v in VOICES else "tetiana", "out": lambda o: o if o in ("fast", "nes", "headphones") else "beeper"}
         self.settings |= {k: f(q[k]) for k, f in good.items() if k in q}
         fresh = HERE / "settings.json.new"
         fresh.write_text(json.dumps(self.settings))
@@ -378,6 +406,8 @@ class Talker:
         text = speakable(text)
         if not text.strip(" .,!?:;'—-"):
             raise RuntimeError("Він мовчить, бо казати нічого")
+        if out == "nes" and nes:
+            return self.perform(lambda: nes.sampled(self.wav16k(text, who, speed, tune, band)), text, gain, out, shape=SONG)
         return self.perform(lambda: self.wav16k(text, who, speed, tune, band), text, gain, out)
 
     def concert(self, tune, speed, drums, gain, out, minus=False):
@@ -387,12 +417,18 @@ class Talker:
             raise RuntimeError("Звичайний біп такого не вміє, вибери смарт")
         if tune in effects.names():
             # an alert should amuse the room, not frighten the street
-            return self.perform(lambda: effects.play(tune, lambda text: self.wav16k(text.lower(), "tetiana" if tune in ("fx:alert-phone", "fx:alert-cat", "fx:alert-cat-clear") else "mykyta", 1)),
+            old = nes.sampled if out == "nes" else bytes
+            return self.perform(lambda: old(effects.play(tune, lambda text: self.wav16k(text.lower(), "tetiana" if tune in ("fx:alert-phone", "fx:alert-cat", "fx:alert-cat-clear") else "mykyta", 1))),
                                 effects.names()[tune], gain, out, top=8 if tune.startswith("fx:alert") else 10)
         if tune.startswith("song:"):
             if tune not in songs.names():
                 raise RuntimeError("Нема такої пісні")
+            if out == "nes":
+                return self.perform(lambda: nes.covered(songs.play(tune, speed, minus)), songs.names()[tune], gain, out, shape=CHIP)
             return self.perform(lambda: songs.play(tune, speed, minus), songs.names()[tune], gain, out, shape=SONG)
+        if out == "nes":
+            music.check(tune)
+            return self.perform(lambda: nes.play(tune, speed, drums != "none", minus).tobytes(), music.names()[tune], gain, out, shape=CHIP)
         if minus:
             music.check(tune)
             return self.perform(lambda: music.alone(tune, speed).tobytes(), music.names()[tune], gain, out)
@@ -456,8 +492,8 @@ class Talker:
                     check_driver()
                     self.keys = Keys(None, os.open(DEVICE, os.O_WRONLY))
                 else:
-                    self.play("keys", None, gain, out, live=True, stock=30)
-                    self.keys = Keys(self.procs[-1].stdin)
+                    self.play("keys", None, gain, out, live=True, stock=70 if out == "nes" else 30, shape=CHIP | {"stock": 70} if out == "nes" else None)
+                    self.keys = Keys(self.procs[-1].stdin, chip=out == "nes")
                 self.keys_out = out
             self.keys.hold(notes, glide)
 
@@ -538,18 +574,25 @@ class Talker:
                                                      *([] if drums else ["--no-drums"]), stdout=subprocess.DEVNULL)], "live"
                 return
             source = subprocess.Popen(["parec", "-d", "@DEFAULT_MONITOR@", "--format=s16le", f"--rate={RATE}",
-                                       f"--channels={2 if minus else 1}", "--latency-msec=40"], stdout=subprocess.PIPE)
+                                       f"--channels={2 if minus or out == 'nes' else 1}", "--latency-msec=40"], stdout=subprocess.PIPE)
             heard = source
             if minus:
                 source = self.script("minus.py", stdin=heard.stdout, stdout=subprocess.PIPE)
                 heard.stdout.close()
+            before = [heard] if minus else []
+            if out == "nes":
+                raw, before = source, [heard, source] if minus else [heard]
+                source = self.script("nes.py", *([] if minus else ["--stereo"]), stdin=raw.stdout, stdout=subprocess.PIPE)
+                raw.stdout.close()
+                if auto:
+                    shape, auto = CHIP | {"stock": shape.get("stock")}, False        # the chip listens for itself
+                shape = shape | {"stock": max(120, clamp(shape.get("stock"), *SHAPE["stock"]))}
             try:
-                self.play("live", source, gain, "fast" if out == "fast" else "beeper", live=True, shape=shape)      # never into headphones: it would echo
+                self.play("live", source, gain, out if out in ("fast", "nes") else "beeper", live=True, shape=shape)      # never into headphones: it would echo
             except BaseException:
                 heard.terminate()
                 raise
-            if minus:
-                self.procs.insert(0, heard)
+            self.procs = before + self.procs
             if self.lights:
                 self.lights.follow("@DEFAULT_MONITOR@")
             self.listen(auto)
@@ -563,7 +606,7 @@ class Talker:
             self.kill()
             self.job += 1
             job = self.job
-            stream = self.stream = radio.Stream(key, minus)
+            stream = self.stream = radio.Stream(key, minus or out == "nes")
         heard = stream.wait()
         with self.lock:
             if job != self.job:                                     # stopped or replaced while connecting
@@ -574,11 +617,16 @@ class Talker:
                 raise RuntimeError(f"{stream.name} мовчить. Перевір інтернет або посилання на потік")
             source, first, more = stream.proc.stdout, stream.first, []
             if minus:
-                bare = self.script("minus.py", stdin=subprocess.PIPE, stdout=subprocess.PIPE)
-                threading.Thread(target=self.pour, args=(first, source, bare.stdin), daemon=True).start()
-                source, first, more = bare.stdout, b"", [bare]
+                more.append(self.script("minus.py", stdin=subprocess.PIPE, stdout=subprocess.PIPE))
+            if out == "nes":
+                more.append(self.script("nes.py", *([] if minus else ["--stereo"]), stdin=more[0].stdout if more else subprocess.PIPE, stdout=subprocess.PIPE))
+            if more:
+                threading.Thread(target=self.pour, args=(first, source, more[0].stdin), daemon=True).start()
+                if more[1:]:
+                    more[0].stdout.close()
+                source, first = more[-1].stdout, b""
             try:
-                self.play("radio", None, gain, out, live=True, shape=(TALK if stream.talk else SONG) | {"stock": radio.STOCK})
+                self.play("radio", None, gain, out, live=True, shape=(CHIP if out == "nes" else TALK if stream.talk else SONG) | {"stock": radio.STOCK})
             except BaseException:
                 self.kill()
                 for p in more:
@@ -721,8 +769,11 @@ class Handler(BaseHTTPRequestHandler):
                 with talker.lock:
                     shape = q.get("shape") if talker.what == "live" and talker.control is not None else None
                     if shape:
-                        talker.listen(bool(q.get("auto")))
-                        if talker.ear:                              # by itself: only the delay is still turned by hand
+                        chip = q.get("out") == "nes"
+                        talker.listen(bool(q.get("auto")) and not chip)
+                        if chip and q.get("auto"):
+                            shape = CHIP | {"stock": max(120, clamp(shape.get("stock"), *SHAPE["stock"]))}
+                        elif talker.ear:                              # by itself: only the delay is still turned by hand
                             shape = talker.shape | {"stock": shape.get("stock")}
                     talker.adjust(gain, shape or None)
             elif self.path == "/stop":

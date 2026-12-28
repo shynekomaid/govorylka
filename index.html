@@ -275,7 +275,7 @@ h2.first{margin-top:0}
   <div id="now"><span id="title">Тиша</span><span id="clock"></span><div id="line"><i></i></div></div>
   <label>Нахабність <output id="gainv"></output><input id="gain" type="range" min="1" max="10" step="1" value="7"></label>
   <label>Швидкість <output id="speedv"></output><input id="speed" type="range" min=".5" max="1.8" step=".1" value="1"></label>
-  <label>Чим грати<select id="out"><option value="beeper">Смарт: гучніший</option><option value="fast">Смарт 2: чистіший</option><option value="driver">Звичайний біп: лише ноти</option><option value="headphones">Навушники</option></select></label>
+  <label>Чим грати<select id="out"><option value="beeper">Смарт: гучніший</option><option value="fast">Смарт 2: чистіший</option><option value="nes">NES: чип денді</option><option value="driver">Звичайний біп: лише ноти</option><option value="headphones">Навушники</option></select></label>
 </footer>
 <script>
 const TOKEN="%TOKEN%",$=id=>document.getElementById(id),app=$("app"),mouth=$("mouth");
@@ -338,13 +338,13 @@ const own=()=>{const s={...PRESETS["Звичайний"]};try{const old=JSON.par
 let shape=own(),auto=localStorage.auto!=="";
 $("auto").onclick=()=>{auto=!auto;if(!auto)shape=own();shaped()};
 function hears(a){if(auto&&a?.shape){for(const[k,min,,step]of SLIDERS)if(a.shape[k]!=null)shape[k]=+(min+Math.round((a.shape[k]-min)/step)*step).toFixed(3);shaped(true)}
- $("hears").textContent=!auto?"Крутиш сама. Автомат поверне все під те, що грає.":mode!=="live"?"Слухає, що грає, і крутить повзунки за тебе. Торкнешся повзунка, і автомат відпустить.":a?"Зараз чує: "+a.hears:"Прислухається"}
+ $("hears").textContent=auto&&$("out").value==="nes"?"Чип сам чує: музику грає своїми каналами, голос пускає семплами. Повзунки зараз відпочивають.":!auto?"Крутиш сама. Автомат поверне все під те, що грає.":mode!=="live"?"Слухає, що грає, і крутить повзунки за тебе. Торкнешся повзунка, і автомат відпустить.":a?"Зараз чує: "+a.hears:"Прислухається"}
 for(const[k,min,max,step,title,hint]of SLIDERS){const l=document.createElement("label");
  l.innerHTML=`${title}<output></output><input type="range" min="${min}" max="${max}" step="${step}"><small>${hint}</small>`;
  l.dataset.k=k;l.querySelector("input").oninput=e=>{shape[k]=+e.target.value;if(k==="stock"){const o=own();o.stock=shape.stock;localStorage.shape=JSON.stringify(auto?o:shape)}else auto=false;shaped()};$("sliders").append(l)}
 for(const n in PRESETS){const b=document.createElement("button");b.textContent=n;b.onclick=()=>{auto=false;shape={...PRESETS[n]};shaped()};$("presets").append(b)}
 let adjusting;
-function adjust(){clearTimeout(adjusting);adjusting=setTimeout(()=>call("/adjust",{gain:$("gain").value,shape,auto}).catch(fail),40)}
+function adjust(){clearTimeout(adjusting);adjusting=setTimeout(()=>call("/adjust",{gain:$("gain").value,out:$("out").value,shape,auto}).catch(fail),40)}
 function shaped(quietly){
  SLIDERS.forEach(([k,,,,,,f],i)=>{const l=$("sliders").children[i];l.querySelector("input").value=shape[k];l.querySelector("output").textContent=f(shape[k])});
  for(const b of $("presets").children){const p=PRESETS[b.textContent];b.setAttribute("aria-pressed",!auto&&Object.keys(p).every(k=>Math.abs(p[k]-shape[k])<1e-6))}
@@ -352,7 +352,7 @@ function shaped(quietly){
 async function live(){
  if(mode==="live")return stop();
  const me=++run;clearInterval(timer);mark(null);
- try{await call("/live",{gain:$("gain").value,out:$("out").value,shape,auto,voices:$("voices").value,drums:!!$("humdrums").value,minus:$("karaoke").checked});if(me!==run)return;mode="live";$("live").textContent="Досить повторювати";track("Повторює за компом");show("talk live",$("out").value==="driver"?"Підслуховує і підспівує нотами":"Підслуховує і повторює");
+ try{await call("/live",{gain:$("gain").value,out:$("out").value,shape,auto,voices:$("voices").value,drums:!!$("humdrums").value,minus:$("karaoke").checked});if(me!==run)return;mode="live";$("live").textContent="Досить повторювати";track("Повторює за компом");show("talk live",$("out").value==="driver"?"Підслуховує і підспівує нотами":$("out").value==="nes"?"Перекладає на восьмибітну":"Підслуховує і повторює");
   timer=setInterval(()=>open(Math.random()*.8),90)}catch(e){if(me===run)fail(e)}}
 const onAir=(k,song)=>{track(AIR[k]);$("bubble").textContent=song?"♫ "+song:"Ловить хвилю: "+AIR[k]};
 function aired(k,song){mode="radio";mark("radio:"+k);show("talk live");onAir(k,song);clearInterval(timer);timer=setInterval(()=>open(Math.random()*.8),90)}
@@ -513,7 +513,7 @@ try{const old=JSON.parse(localStorage.ui);if(!localStorage.scale&&old.gain)old.g
 localStorage.scale=2;const keep=()=>localStorage.ui=JSON.stringify(Object.fromEntries(KEEP.map(id=>[id,$(id).value])));keep();addEventListener("change",keep);
 openTab(Math.min(tabs.length-1,Math.max(0,+localStorage.tab||0)));
 const GAIN=g=>["шепоче","соромиться","ввічливий","тихенький","спокійний","стриманий","нормальний","базарний","сусіди плачуть","ПРОКЛЯТТЯ"][g-1];
-const knobs=()=>{const bare=$("out").value==="driver";for(const b of document.querySelectorAll(".voice,#gain,#phrases button"))b.disabled=bare;cards();stations();$("smart").hidden=bare;$("hum").hidden=!bare;$("speedv").textContent=(+$("speed").value).toFixed(1)+"×";$("gainv").textContent=GAIN(+$("gain").value)};
+const knobs=()=>{const bare=$("out").value==="driver";for(const b of document.querySelectorAll(".voice,#gain,#phrases button"))b.disabled=bare;cards();stations();hears();$("smart").hidden=bare;$("hum").hidden=!bare;$("speedv").textContent=(+$("speed").value).toFixed(1)+"×";$("gainv").textContent=GAIN(+$("gain").value)};
 $("speed").oninput=$("gain").oninput=$("out").onchange=knobs;knobs();
 $("gain").addEventListener("input",adjust);$("out").addEventListener("change",again);
 addEventListener("keydown",e=>{if(e.key==="Enter"&&(e.ctrlKey||e.metaKey)){e.preventDefault();if(!tabs[0].hidden&&!$("say").disabled)say()}if(e.key==="Escape")stop();if(e.key==="/"&&!typing()){e.preventDefault();openTab(1);$("find").focus()}});
