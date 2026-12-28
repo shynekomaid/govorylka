@@ -55,7 +55,8 @@ class Chip:
     def play(self):
         """The whole tune -> 16-bit mono at RATE"""
         y = Synth().render(self)
-        return (y / (np.abs(y).max() or 1) * 29000).astype(np.int16)
+        top = np.abs(y).max()
+        return (y / (top if top > 1e-4 else 1) * 29000).astype(np.int16)       # all voices may be silent
 
 
 class Synth:
@@ -97,7 +98,7 @@ class Synth:
 def score(tune):
     """-> melody [(start, end, note)], chords [(start, end, notes)], bass [(start, end, note)], drums [(time, kind)]"""
     if tune.startswith("nes:"):
-        return cartridge.score(tune[4:])
+        return cartridge.anthem(*score("anthem")) if tune == "nes:anthem" else cartridge.score(tune[4:])
     music.check(tune)
     if tune not in music.TUNES:
         _, which, name = tune.split(":", 2)
@@ -133,9 +134,36 @@ def score(tune):
     return top, [(a, a + (b - a) * 1.25, n) for (a, b), n in chords.items()], bass, drums
 
 
-def play(tune, speed=1, drums=True, minus=False):
+def recorded(sound, name, hits, speed, say):
+    """Mix drums and the voice into the music, both through the sample voice. say(text, who) -> 16-bit sound at RATE"""
+    mix, crisp = sound * .8, {}
+    for t, c in hits:
+        a = int(round(t / speed * FPS)) * RATE // FPS
+        if c == "H" or a >= len(mix):
+            continue
+        if c not in crisp:
+            y = cartridge.drum(c)
+            crisp[c] = Samples(even=False).feed(y) * np.minimum(1, np.arange(len(y), 0, -1) / 400)
+        y = crisp[c][:len(mix) - a]
+        mix[a:a + len(y)] += y * (13000 if c[0] == "O" else 9000)
+    for t, text, who in cartridge.shouts(name, len(sound) / RATE * speed) if say else ():
+        try:
+            y = np.frombuffer(say(text, who), np.int16) / 32768
+        except (RuntimeError, OSError, subprocess.CalledProcessError):
+            continue                                                # no voice here: the music goes on
+        loud = np.flatnonzero(np.abs(y) > .02)
+        y = Samples().feed(y[loud[0]:loud[-1] + 800]) if len(loud) else y
+        a = int(t / speed * RATE)
+        if a + len(y) + 1600 > len(mix):
+            mix = np.concatenate([mix, np.zeros(a + len(y) + 1600 - len(mix))])
+        mix[a:a + len(y)] *= .3
+        mix[a:a + len(y)] += y * 20000
+    return (mix / (np.abs(mix).max() or 1) * 29000).astype(np.int16)
+
+
+def play(tune, speed=1, drums=True, minus=False, say=None):
     if tune[4:] in cartridge.SOUNDS and tune.startswith("nes:"):
-        return cartridge.sound(tune[4:], Chip)
+        return recorded(cartridge.sound(tune[4:], Chip), tune[4:], cartridge.HITS.get(tune[4:], ()), 1, say)
     top, chords, bass, hits = score(tune)
     if minus and not chords and not bass:
         raise RuntimeError("Тут сама мелодія, мінуса нема")
@@ -189,7 +217,7 @@ def play(tune, speed=1, drums=True, minus=False):
         chip.low["note"][a:b], chip.low["on"][a:b] = n if n >= 40 else n + 12, True
     for t, c in hits if drums else ():
         a = frame(t)
-        periods, loud, falls = DRUM[c]
+        periods, loud, falls = DRUM.get(c, ((), (), ()))
         for i, (p, v) in enumerate(zip(periods, loud)):
             if a + i < frames and v >= chip.noise["loud"][a + i]:
                 chip.noise["period"][a + i], chip.noise["loud"][a + i] = p, v
@@ -199,17 +227,8 @@ def play(tune, speed=1, drums=True, minus=False):
     if minus:
         lead["loud"][:] = 0
     sound = chip.play()
-    if drums and tune.startswith("nes:"):                           # these also have recorded drums in the sample voice
-        mix, crisp = sound * .8, {}
-        for kind in "KS":
-            y = cartridge.drum(kind)
-            crisp[kind] = Samples(even=False).feed(y) * np.minimum(1, np.arange(len(y), 0, -1) / 400)
-        for t, c in hits:
-            a = frame(t) * RATE // FPS
-            if c in crisp and a < len(mix):
-                y = crisp[c][:len(mix) - a]
-                mix[a:a + len(y)] += y * 9000
-        sound = (mix / np.abs(mix).max() * 29000).astype(np.int16)
+    if tune.startswith("nes:"):                                     # these also have recorded drums and shouts
+        sound = recorded(sound, tune[4:], hits if drums else (), speed, say)
     return sound
 
 

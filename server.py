@@ -418,7 +418,7 @@ class Talker:
         if tune.startswith("nes:"):                                 # always by the chip, whatever plays it
             if tune not in cartridge.names():
                 raise RuntimeError("Нема такого картриджа")
-            return self.perform(lambda: nes.play(tune, speed, drums != "none", minus).tobytes(), cartridge.names()[tune], gain, out, shape=CHIP)
+            return self.perform(lambda: nes.play(tune, speed, drums != "none", minus, lambda text, who: self.wav16k(speakable(text), who, 1)).tobytes(), cartridge.names()[tune], gain, out, shape=CHIP)
         if tune in effects.names():
             # an alert should amuse the room, not frighten the street
             old = nes.sampled if out == "nes" else bytes

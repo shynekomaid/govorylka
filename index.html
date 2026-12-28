@@ -387,7 +387,7 @@ const CATS={"Наше":["anthem","anthem-simple","shchedryk"],
  "Меми":["nokia","polka","trombone","shave","korobeiniki","mountain","toccata","valkyries","funeral"],
  "Класика":["joy","elise","turkish","cancan","entertainer","bride"],
  "Застілля":["birthday","bella","cucaracha","sailor","jingle"],
- "NES":k=>k.startsWith("nes:"),
+ "NES":k=>k.startsWith("nes:")&&!/^(Звук|Комп): /.test(TUNES[k]),"Звуки з гри":k=>k.startsWith("nes:")&&TUNES[k].startsWith("Звук: "),"Комп страждає":k=>k.startsWith("nes:")&&TUNES[k].startsWith("Комп: "),
  "На кожен день":["yellow","red","clear","motor","warn","nuclear","chemical","real"].map(k=>"fx:alert-"+k),
  "Тривоги":k=>k.startsWith("fx:alert")&&!CATS["На кожен день"].includes(k),"Ефекти":k=>/^fx:(?!alert)/.test(k),"Мої MP3":k=>/^(midi|song):/.test(k)};
 const inCat=(k,c)=>c==="Усе"||(c==="Улюблене"?stars.has(k):Array.isArray(CATS[c])?CATS[c].includes(k):CATS[c](k));
