@@ -9,6 +9,7 @@
  *             BEEPER_CONTROL=FD turns all of it while it plays, see read_control()
  *             BEEPER_STOCK=30 keeps 30 ms in stock instead of 150: quicker answer for a piano
  *             BEEPER_METHOD=fast flicks the beeper up to a million times a second instead of using the timer
+ *             BEEPER_BODY=1 with --dry: sounds like a typical beeper in a case, for headphones
  *             --measure   how evenly this motherboard could do that; silent
  *             --dry FILE  no hardware, no root: writes what the beeper would get
  *
@@ -67,14 +68,16 @@ static double run(biquad *f, double x) {
     f->x2 = f->x1; f->x1 = x; f->y2 = f->y1; f->y1 = y;
     return y;
 }
-static biquad design(char kind, double hz, double q, double db) {   /* h, l = pass, p = peak */
-    double w = 2 * M_PI * hz / RATE, c = cos(w), al = sin(w) / (2 * q), g = pow(10, db / 40);
+static biquad design_at(double rate, char kind, double hz, double q, double db) {   /* h, l = pass, p = peak */
+    double w = 2 * M_PI * hz / rate, c = cos(w), al = sin(w) / (2 * q), g = pow(10, db / 40);
     double b0, b1, b2, a0 = 1 + al, a1 = -2 * c, a2 = 1 - al;
     if (kind == 'h') { b0 = (1 + c) / 2; b1 = -(1 + c); b2 = b0; }
     else if (kind == 'l') { b0 = (1 - c) / 2; b1 = 1 - c; b2 = b0; }
     else { b0 = 1 + al * g; b1 = a1; b2 = 1 - al * g; a0 = 1 + al / g; a2 = 1 - al / g; }
     return (biquad){b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0, 0, 0, 0, 0};
 }
+
+static biquad design(char kind, double hz, double q, double db) { return design_at(RATE, kind, hz, q, db); }
 
 #define BANDS 8                    /* evening out the beeper itself, by ear */
 static const double BAND[BANDS] = {400, 600, 900, 1300, 1900, 2800, 4000, 5800};
@@ -205,6 +208,36 @@ static double advance(double seconds) {
     return y;
 }
 
+/* Headphones play everything, a real beeper does not. A typical one, by guess and not measured:
+ * no bass, a dull top, and in between some notes jump out while others nearly vanish. Where the
+ * disc rings it also breaks up when driven hard: it lifts off and rattles, once a swing. */
+#define RINGS 3
+static double body(double x) {
+    static const double uneven[][3] = {                    /* Hz, sharpness, dB */
+        {620, 2, 4}, {880, 4, -8}, {1250, 5, 7}, {1750, 4, -9}, {2400, 4, 8}, {3150, 5, -9}, {3900, 6, 7}, {5000, 4, -7}};
+    static const double ring[RINGS] = {1250, 2400, 3900};
+    enum { N = sizeof uneven / sizeof *uneven };
+    static biquad low, bump[N], at[RINGS], top1, top2; static int ready; static uint32_t dice = 1;
+    if (!ready) {
+        const double rate = PIT / TOP;
+        low = design_at(rate, 'h', 450, .7, 0);
+        for (int i = 0; i < N; i++) bump[i] = design_at(rate, 'p', uneven[i][0], uneven[i][1], uneven[i][2]);
+        for (int i = 0; i < RINGS; i++) at[i] = design_at(rate, 'p', ring[i], 5, 6.0206);
+        top1 = design_at(rate, 'l', 6000, .54, 0);         /* 4th-order low pass: takes the hiss away */
+        top2 = design_at(rate, 'l', 6000, 1.31, 0);
+        ready = 1;
+    }
+    x = run(&low, x);
+    double rattle = 0;
+    for (int i = 0; i < RINGS; i++) {
+        double z = run(&at[i], x) - x;                     /* doubled there, less itself: only what is near the ring */
+        dice = dice * 1664525u + 1013904223u;
+        if (z > .22) rattle += (z - .22) * (.6 + 1.8 * (dice >> 8) / 16777216.0);
+    }
+    for (int i = 0; i < N; i++) x = run(&bump[i], x);
+    return tanh(run(&top2, run(&top1, x * 1.1 + rattle * 1.6)));       /* the rings add up: round the peaks off */
+}
+
 static int by_size(const void *a, const void *b) { double d = *(const double *)a - *(const double *)b; return (d > 0) - (d < 0); }
 /* How long one write to the beeper's switch takes, writing what is there already: silent. */
 #define TRIES 40000
@@ -257,7 +290,7 @@ static double flicker(FILE *dry, unsigned char port61) {
 int main(int argc, char **argv) {
     FILE *dry = NULL;
     if (argc == 2 && !strcmp(argv[1], "--features")) { printf("control eq fast rate=%.0f\n", PIT / TOP); return 0; }
-    int measure = argc == 2 && !strcmp(argv[1], "--measure"), fast = 0;
+    int measure = argc == 2 && !strcmp(argv[1], "--measure"), fast = 0, cased = 0;
     if (measure) argc = 1;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--live")) live = 1;
@@ -281,6 +314,7 @@ int main(int argc, char **argv) {
     if (measure) { write_time(1); return 0; }
     const char *v;
     if ((v = getenv("BEEPER_METHOD"))) fast = !strcmp(v, "fast");
+    if ((v = getenv("BEEPER_BODY"))) cased = atoi(v) != 0;
     if ((v = getenv("BEEPER_VOLUME"))) set.volume = limit(atof(v), 0, 1);
     if ((v = getenv("BEEPER_CRUSH"))) set.crush = limit(atof(v), 0, 20);
     if ((v = getenv("BEEPER_STOCK"))) set.stock = limit(atof(v), 20, 500);
@@ -334,7 +368,7 @@ int main(int argc, char **argv) {
             late++;
             if (t > next + 0.05) next = t;
         } else while (now() < next) { }
-        if (dry) { int16_t v = (int16_t)((width - TOP / 2.0) * 32400 / (TOP / 2.0)); fwrite(&v, 2, 1, dry); }
+        if (dry) { double w = (width - TOP / 2.0) / (TOP / 2.0); int16_t v = (int16_t)((cased ? body(w) : w) * 32400); fwrite(&v, 2, 1, dry); }
         else outb(width, 0x42);
         played++;
     }
