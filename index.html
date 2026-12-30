@@ -110,6 +110,7 @@ h2.first{margin-top:0}
 #player output{float:right;color:var(--gold)}
 #player input{margin:6px 0 0;display:block}
 #player select{padding:4px;font-size:14px}
+#where{grid-column:-2/-1}#where select{width:100%}body:has(#where:not([hidden])) main{padding-bottom:210px}
 #title{display:inline-block;max-width:calc(100% - 100px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom;font-size:16px}
 #clock{float:right;color:var(--dim)}
 #line{height:6px;margin-top:6px;border-radius:3px;background:var(--trace);overflow:hidden}
@@ -275,7 +276,8 @@ h2.first{margin-top:0}
   <div id="now"><span id="title">Тиша</span><span id="clock"></span><div id="line"><i></i></div></div>
   <label>Нахабність <output id="gainv"></output><input id="gain" type="range" min="1" max="10" step="1" value="7"></label>
   <label>Швидкість <output id="speedv"></output><input id="speed" type="range" min=".5" max="1.8" step=".1" value="1"></label>
-  <label>Чим грати<select id="out"><option value="beeper">Смарт: гучніший</option><option value="fast">Смарт 2: чистіший</option><option value="nes">NES: чип денді</option><option value="driver">Звичайний біп: лише ноти</option><option value="headphones">Навушники</option></select></label>
+  <label>Чим грати<select id="out"><option value="beeper">Смарт: гучніший</option><option value="fast">Смарт 2: чистіший</option><option value="nes">NES: чип денді</option><option value="driver">Звичайний біп: лише ноти</option><option value="headphones">Навушники</option><option value="nes-headphones">NES у навушниках</option><option value="driver-headphones">Прості ноти в навушниках</option></select></label>
+  <label id="where" hidden>Куди грати<select id="sink"><option value="">Як у системі</option></select></label>
 </footer>
 <script>
 const TOKEN="%TOKEN%",$=id=>document.getElementById(id),app=$("app"),mouth=$("mouth");
@@ -338,7 +340,7 @@ const own=()=>{const s={...PRESETS["Звичайний"]};try{const old=JSON.par
 let shape=own(),auto=localStorage.auto!=="";
 $("auto").onclick=()=>{auto=!auto;if(!auto)shape=own();shaped()};
 function hears(a){if(auto&&a?.shape){for(const[k,min,,step]of SLIDERS)if(a.shape[k]!=null)shape[k]=+(min+Math.round((a.shape[k]-min)/step)*step).toFixed(3);shaped(true)}
- $("hears").textContent=auto&&$("out").value==="nes"?"Чип сам чує: музику грає своїми каналами, голос пускає семплами. Повзунки зараз відпочивають.":!auto?"Крутиш сама. Автомат поверне все під те, що грає.":mode!=="live"?"Слухає, що грає, і крутить повзунки за тебе. Торкнешся повзунка, і автомат відпустить.":a?"Зараз чує: "+a.hears:"Прислухається"}
+ $("hears").textContent=auto&&$("out").value.startsWith("nes")?"Чип сам чує: музику грає своїми каналами, голос пускає семплами. Повзунки зараз відпочивають.":!auto?"Крутиш сама. Автомат поверне все під те, що грає.":mode!=="live"?"Слухає, що грає, і крутить повзунки за тебе. Торкнешся повзунка, і автомат відпустить.":a?"Зараз чує: "+a.hears:"Прислухається"}
 for(const[k,min,max,step,title,hint]of SLIDERS){const l=document.createElement("label");
  l.innerHTML=`${title}<output></output><input type="range" min="${min}" max="${max}" step="${step}"><small>${hint}</small>`;
  l.dataset.k=k;l.querySelector("input").oninput=e=>{shape[k]=+e.target.value;if(k==="stock"){const o=own();o.stock=shape.stock;localStorage.shape=JSON.stringify(auto?o:shape)}else auto=false;shaped()};$("sliders").append(l)}
@@ -352,7 +354,7 @@ function shaped(quietly){
 async function live(){
  if(mode==="live")return stop();
  const me=++run;clearInterval(timer);mark(null);
- try{await call("/live",{gain:$("gain").value,out:$("out").value,shape,auto,voices:$("voices").value,drums:!!$("humdrums").value,minus:$("karaoke").checked});if(me!==run)return;mode="live";$("live").textContent="Досить повторювати";track("Повторює за компом");show("talk live",$("out").value==="driver"?"Підслуховує і підспівує нотами":$("out").value==="nes"?"Перекладає на восьмибітну":"Підслуховує і повторює");
+ try{await call("/live",{gain:$("gain").value,out:$("out").value,shape,auto,voices:$("voices").value,drums:!!$("humdrums").value,minus:$("karaoke").checked});if(me!==run)return;mode="live";$("live").textContent="Досить повторювати";track("Повторює за компом");show("talk live",$("out").value.startsWith("driver")?"Підслуховує і підспівує нотами":$("out").value==="nes"?"Перекладає на восьмибітну":"Підслуховує і повторює");
   timer=setInterval(()=>open(Math.random()*.8),90)}catch(e){if(me===run)fail(e)}}
 const onAir=(k,song)=>{track(AIR[k]);$("bubble").textContent=song?"♫ "+song:"Ловить хвилю: "+AIR[k]};
 function aired(k,song){mode="radio";mark("radio:"+k);show("talk live");onAir(k,song);clearInterval(timer);timer=setInterval(()=>open(Math.random()*.8),90)}
@@ -362,19 +364,19 @@ async function tuneIn(k){
 function stations(){$("stations").replaceChildren(...Object.keys(AIR).map(k=>{
  const c=document.createElement("div"),add=(cls,text,label,f)=>{const b=document.createElement("button");b.className=cls;b.textContent=text;if(label)b.setAttribute("aria-label",label);b.onclick=()=>f(b);c.append(b);return b};
  c.className="card";c.dataset.k="radio:"+k;c.classList.toggle("on",playing===c.dataset.k);
- add("go",AIR[k],"",()=>playing==="radio:"+k?stop():tuneIn(k)).disabled=$("out").value==="driver";
+ add("go",AIR[k],"",()=>playing==="radio:"+k?stop():tuneIn(k)).disabled=$("out").value.startsWith("driver");
  if(k.startsWith("my-"))add("del","✕","Видалити "+AIR[k],b=>{if(b.textContent==="✕"){b.textContent="Видалити?";setTimeout(()=>b.textContent="✕",3000)}else station({forget:k},playing==="radio:"+k)});
  return c}))}
 async function station(q,halt){try{if(halt)await stop();const r=await call("/station",q);for(const k in AIR)delete AIR[k];Object.assign(AIR,r.stations);stations();return r.key}catch(e){fail(e)}}
 $("stadd").onclick=async()=>{const k=await station({name:$("stname").value,url:$("sturl").value});if(k){$("stname").value=$("sturl").value="";tuneIn(k)}};
 $("sturl").onkeydown=e=>{if(e.key==="Enter")$("stadd").click()};
-const again=()=>{if(mode==="live"){mode=null;live()}else if(mode==="radio")$("out").value==="driver"?stop():tuneIn(playing.slice(6))};
+const again=()=>{if(mode==="live"){mode=null;live()}else if(mode==="radio")$("out").value.startsWith("driver")?stop():tuneIn(playing.slice(6))};
 $("noradio").onchange=()=>{if(mode==="radio")again()};
 $("voices").onchange=$("humdrums").onchange=$("karaoke").onchange=again;shaped(true);hears();
 let rang=false;
 setInterval(async()=>{const at=run;try{const s=await(await fetch("/state")).json();
  $("armed").textContent=s.ringing?"ВСТАВАЙ":s.alarm?"Заведено на "+s.alarm:"";
- $("oldeq").hidden=s.eq;lampsOk=s.lamps;$("telling").textContent=SET.notices&&!s.notices?"Не чую системних сповіщень":SET.notices?"Слухаю, тихі години з "+SET.from+" до "+SET.to:"";if(!s.fast&&$("out").value==="fast"){$("out").value="beeper";knobs()}$("out").options[1].disabled=!s.fast;$("old").hidden=s.adjustable||$("out").value==="driver";$("live").textContent=mode==="live"?"Досить повторювати":"Повторювати за компом";
+ $("oldeq").hidden=s.eq;lampsOk=s.lamps;$("telling").textContent=SET.notices&&!s.notices?"Не чую системних сповіщень":SET.notices?"Слухаю, тихі години з "+SET.from+" до "+SET.to:"";if(!s.fast&&$("out").value==="fast"){$("out").value="beeper";knobs()}$("out").options[1].disabled=!s.fast;$("old").hidden=s.adjustable||$("out").value.startsWith("driver");$("live").textContent=mode==="live"?"Досить повторювати":"Повторювати за компом";
  if(s.ringing){rang=true;if(app.className!=="talk"){run++;clearInterval(timer);show("talk","ВСТАВАЙ");timer=setInterval(()=>open(Math.random()),90)}}
  else if(rang){rang=false;quiet()}
  if(at!==run)return;hears(s.auto);
@@ -393,7 +395,7 @@ const CATS={"Наше":["anthem","anthem-simple","shchedryk"],
 const inCat=(k,c)=>c==="Усе"||(c==="Улюблене"?stars.has(k):Array.isArray(CATS[c])?CATS[c].includes(k):CATS[c](k));
 let stars=new Set,cat="Усе";try{stars=new Set(JSON.parse(localStorage.stars))}catch{}
 function cards(){
- const want=$("find").value.trim().toLowerCase(),bare=$("out").value==="driver";
+ const want=$("find").value.trim().toLowerCase(),bare=$("out").value.startsWith("driver");
  $("cats").replaceChildren(...["Усе","Улюблене",...Object.keys(CATS)].map(c=>{const b=document.createElement("button");b.textContent=c;b.setAttribute("aria-pressed",c===cat&&!want);b.onclick=()=>{cat=c;$("find").value="";cards()};return b}));
  const keys=Object.keys(TUNES).filter(k=>want?TUNES[k].toLowerCase().includes(want):inCat(k,cat)).sort((a,b)=>stars.has(b)-stars.has(a));
  $("cards").replaceChildren(...keys.map(k=>{
@@ -414,7 +416,7 @@ $("any").onclick=()=>{const all=[...$("cards").querySelectorAll(".go:not(:disabl
 $("loop").onclick=()=>{looping=!looping;$("loop").setAttribute("aria-pressed",looping)};
 $("midi").onchange=e=>{const f=[...e.target.files];e.target.value="";return learnAll(f)};
 async function learnAll(files){let first;for(const f of files){const k=await learn(f);if(!k)return;first??=k}   // one bad file: its error stays on the screen
- if(first&&!(first.startsWith("song:")&&$("out").value==="driver"))play(first)}
+ if(first&&!(first.startsWith("song:")&&$("out").value.startsWith("driver")))play(first)}
 async function learn(f){if(!f)return;
  try{const midi=/\.midi?$/i.test(f.name);if(f.size>(midi?250000:4e7))throw new Error(midi?"Завеликий, треба до 250 КБ":"Завелика, треба до 40 МБ");
   if(!midi){show("think","Вчить: "+f.name);const a=await fetch("/song?"+encodeURIComponent(f.name),{method:"POST",headers:{"X-Token":TOKEN},body:f}),j=await a.json();
@@ -514,9 +516,16 @@ try{const old=JSON.parse(localStorage.ui);if(!localStorage.scale&&old.gain)old.g
 localStorage.scale=2;const keep=()=>localStorage.ui=JSON.stringify(Object.fromEntries(KEEP.map(id=>[id,$(id).value])));keep();addEventListener("change",keep);
 openTab(Math.min(tabs.length-1,Math.max(0,+localStorage.tab||0)));
 const GAIN=g=>["шепоче","соромиться","ввічливий","тихенький","спокійний","стриманий","нормальний","базарний","сусіди плачуть","ПРОКЛЯТТЯ"][g-1];
-const knobs=()=>{const bare=$("out").value==="driver";for(const b of document.querySelectorAll(".voice,#gain,#phrases button"))b.disabled=bare;cards();stations();hears();$("smart").hidden=bare;$("hum").hidden=!bare;$("speedv").textContent=(+$("speed").value).toFixed(1)+"×";$("gainv").textContent=GAIN(+$("gain").value)};
+const knobs=()=>{const bare=$("out").value.startsWith("driver");for(const b of document.querySelectorAll(".voice,#gain,#phrases button"))b.disabled=bare;$("gain").disabled=$("out").value==="driver";cards();stations();hears();$("smart").hidden=bare;$("hum").hidden=!bare;$("where").hidden=!$("out").value.endsWith("headphones");$("speedv").textContent=(+$("speed").value).toFixed(1)+"×";$("gainv").textContent=GAIN(+$("gain").value)};
 $("speed").oninput=$("gain").oninput=$("out").onchange=knobs;knobs();
 $("gain").addEventListener("input",adjust);$("out").addEventListener("change",again);
+// which headphones: asked again each time the list is about to open
+async function sinks(){try{const all=await(await fetch("/sinks")).json(),want=SET.sink||"";
+ const list=[["","Як у системі"],...Object.entries(all)];if(want&&!all[want])list.push([want,"Не під’єднано, грає як у системі"]);
+ if(JSON.stringify(list)!==JSON.stringify([...$("sink").options].map(o=>[o.value,o.text])))$("sink").replaceChildren(...list.map(([k,name])=>new Option(name,k)));
+ $("sink").value=want}catch{}}
+sinks();$("sink").addEventListener("pointerenter",sinks);$("sink").addEventListener("focus",sinks);$("out").addEventListener("change",sinks);
+$("sink").onchange=async()=>{await save({sink:$("sink").value});if($("out").value.endsWith("headphones")&&mode==="radio")again()};
 addEventListener("keydown",e=>{if(e.key==="Enter"&&(e.ctrlKey||e.metaKey)){e.preventDefault();if(!tabs[0].hidden&&!$("say").disabled)say()}if(e.key==="Escape")stop();if(e.key==="/"&&!typing()){e.preventDefault();openTab(1);$("find").focus()}});
 addEventListener("pointermove",e=>{if(app.className==="think")return;const r=$("head").getBoundingClientRect(),x=e.clientX-r.x-r.width/2,y=e.clientY-r.y-r.height/3,d=Math.hypot(x,y)||1,k=Math.min(9,d/20);
  $("pupils").style.transform=`translate(${x/d*k}px,${y/d*k}px)`});
